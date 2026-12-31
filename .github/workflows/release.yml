@@ -204,7 +204,7 @@ jobs:
             archive: civ192-client-windows-x86_64.zip
             platform: windows
           - asset_label: macos-universal
-            os: macos-latest
+            os: macos-15-intel
             targets: aarch64-apple-darwin x86_64-apple-darwin
             archive: civ192-client-macos-universal.dmg
             platform: macos
@@ -343,7 +343,8 @@ jobs:
           Z / Right-Click  Telescope zoom
           E                Interact
           Tab / Esc        Toggle console and cursor
-          1-6              Issue civilization decrees
+          1-0              Issue civilization decrees (10 bamboo-slip tallies)
+          M                Toggle Bianzhong ritual soundscape
           '@
           [System.IO.File]::WriteAllText((Join-Path $PWD "staging/README-WINDOWS.txt"), ($readme -replace "`r`n", "`n") + "`n", [System.Text.UTF8Encoding]::new($false))
           Compress-Archive -Path staging/* -DestinationPath "release-out/${{ matrix.archive }}" -Force
