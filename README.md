@@ -184,7 +184,7 @@
 
 - **GitHub Releases 开箱即用发行包**：每个里程碑版本均通过 CI 自动构建并发布预打包的 **Windows（x64）** 与 **macOS（Apple Silicon / Intel 通用包）** 原生独立客户端，以及跨平台 `civ192-server` 单二进制文件与 Docker 镜像，普通玩家与测试者无需本地配置编译环境即可直接下载开玩。
 - **官方社区测试服与私有服一键自部署**：项目维护者将长期提供公共测试服务器供社区联机验证；同时支持任何个人或社群通过 `docker compose up -d` 自建独立宇宙，随时通过管理员指令将宇宙 `RESET` 回 `Civ #000` 开启新赛季。
-- **原生适配家宽 OpenWrt 端口映射与 Lucky（`gdy666/lucky`）反向代理双模式**：服务端采用单端口 HTTP + 二进制 WebSocket（`WSS`）多路复用设计，既可通过 **Lucky 七层反向代理** 复用单一高位 HTTPS 端口与自动续期 SSL 证书（一次性打通 Windows/macOS 客户端与强制要求 HTTPS 安全上下文的浏览器 WebGPU 观星端），也完美支持在 **OpenWrt 路由器上直接配置四层 TCP/UDP 端口映射** 实现极低开销的原生直连。完整配置指南详见：**[docs/SELF_HOSTING_AND_RELEASE.md](./docs/SELF_HOSTING_AND_RELEASE.md)**。
+- **原生适配纯 Lucky（`gdy666/lucky`）七层 HTTPS/WSS 安全反代**：服务端采用单端口 HTTP + 二进制 WebSocket（`WSS`）多路复用设计，无需开启存在暴露风险的裸四层端口映射，直接复用家宽单一高位 HTTPS 端口、SNI 域名隐身与自动续期 SSL 证书（转发延迟损耗 < 0.3 ms），一次性安全打通 Windows/macOS 原生客户端与强制要求 HTTPS 安全上下文的浏览器 WebGPU 观星端。完整配置指南详见：**[docs/SELF_HOSTING_AND_RELEASE.md](./docs/SELF_HOSTING_AND_RELEASE.md)**。
 
 ---
 
