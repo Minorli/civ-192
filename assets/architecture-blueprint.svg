@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" width="100%" role="img" aria-label="System Architecture: 512-bit CNS Chaos Core, Asymmetric Observation, and Parallel Civilizations">
+  <defs>
+    <pattern id="bp-grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#1E293B" stroke-width="0.5" stroke-opacity="0.28"/>
+    </pattern>
+    <marker id="arrow-ice" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#7AA2C4"/>
+    </marker>
+    <marker id="arrow-brass" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#C99A5B"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif; }
+      .mono { font-family: 'SF Mono', 'Menlo', 'Consolas', monospace; }
+    </style>
+  </defs>
+
+  <!-- Outer Frame -->
+  <rect x="0.5" y="0.5" width="1199" height="359" rx="6" fill="#080B12" stroke="#1E2636" stroke-width="1"/>
+  <rect x="1" y="1" width="1198" height="358" rx="6" fill="url(#bp-grid)"/>
+
+  <!-- Header -->
+  <text x="36" y="38" class="sans" font-size="13.5" font-weight="600" fill="#E2E8F0" letter-spacing="0.4">SYSTEM ARCHITECTURE // 512-BIT 非对称混沌天道与并行文明演化引擎</text>
+  <text x="1164" y="38" text-anchor="end" class="mono" font-size="11" fill="#64748B">CNS-512 // IAS15 // CIV-192</text>
+
+  <!-- ===================================================================== -->
+  <!-- COLUMN 1: 01 · 服务端天道混沌核心                                       -->
+  <!-- ===================================================================== -->
+  <rect x="36" y="62" width="348" height="236" rx="4" fill="#0D121D" stroke="#1E293B" stroke-width="1"/>
+  <line x1="36" y1="62" x2="384" y2="62" stroke="#C99A5B" stroke-width="2.5"/>
+  <text x="56" y="89" class="sans" font-size="13" font-weight="600" fill="#C99A5B">01 · 服务端天道混沌核心</text>
+  <line x1="56" y1="102" x2="364" y2="102" stroke="#1E293B" stroke-width="1"/>
+
+  <rect x="56" y="116" width="308" height="36" rx="3" fill="#080B12" stroke="#1E293B" stroke-width="1"/>
+  <circle cx="70" cy="134" r="2.5" fill="#C99A5B"/>
+  <text x="82" y="138" class="sans" font-size="11" fill="#E2E8F0">512-bit 任意精度浮点 (CNS 干净数值模拟)</text>
+
+  <rect x="56" y="160" width="308" height="36" rx="3" fill="#080B12" stroke="#1E293B" stroke-width="1"/>
+  <circle cx="70" cy="178" r="2.5" fill="#C99A5B"/>
+  <text x="82" y="182" class="sans" font-size="11" fill="#E2E8F0">IAS15 十五阶自适应积分 + 后牛顿修正</text>
+
+  <rect x="56" y="204" width="308" height="36" rx="3" fill="#080B12" stroke="#1E293B" stroke-width="1"/>
+  <circle cx="70" cy="222" r="2.5" fill="#C99A5B"/>
+  <text x="82" y="226" class="sans" font-size="11" fill="#E2E8F0">硬件量子熵源初值 (拒绝固定剧本与伪随机)</text>
+
+  <rect x="56" y="248" width="308" height="36" rx="3" fill="#080B12" stroke="#1E293B" stroke-width="1"/>
+  <circle cx="70" cy="266" r="2.5" fill="#7AA2C4"/>
+  <text x="82" y="270" class="sans" font-size="11" fill="#94A3B8">实时输出: 辐射热通量 / 潮汐张量 / 偏振飞星</text>
+
+  <!-- Arrow Col 1 -> Col 2 -->
+  <line x1="388" y1="180" x2="418" y2="180" stroke="#7AA2C4" stroke-width="1.6" marker-end="url(#arrow-ice)"/>
+
+  <!-- ===================================================================== -->
+  <!-- COLUMN 2: 02 · 文明非对称观测与算力                                     -->
+  <!-- ===================================================================== -->
+  <rect x="426" y="62" width="348" height="236" rx="4" fill="#0D121D" stroke="#1E293B" stroke-width="1"/>
+  <line x1="426" y1="62" x2="774" y2="62" stroke="#7AA2C4" stroke-width="2.5"/>
+  <text x="446" y="89" class="sans" font-size="13" font-weight="600" fill="#7AA2C4">02 · 文明非对称观测与算力</text>
+  <line x1="446" y1="102" x2="754" y2="102" stroke="#1E293B" stroke-width="1"/>
+
+  <rect x="446" y="116" width="308" height="36" rx="3" fill="#080B12" stroke="#1E293B" stroke-width="1"/>
+  <circle cx="460" cy="134" r="2.5" fill="#7AA2C4"/>
+  <text x="472" y="138" class="sans" font-size="11" fill="#E2E8F0">青铜期: 肉眼数飞星 + 圭表卦象 (2-bit)</text>
+
+  <rect x="446" y="160" width="308" height="36" rx="3" fill="#080B12" stroke="#1E293B" stroke-width="1"/>
+  <circle cx="460" cy="178" r="2.5" fill="#7AA2C4"/>
+  <text x="472" y="182" class="sans" font-size="11" fill="#E2E8F0">机械期: 墨子铜球仪 + 哥白尼三体模型</text>
+
+  <rect x="446" y="204" width="308" height="36" rx="3" fill="#080B12" stroke="#1E293B" stroke-width="1"/>
+  <circle cx="460" cy="222" r="2.5" fill="#7AA2C4"/>
+  <text x="472" y="226" class="sans" font-size="11" fill="#E2E8F0">奇观期: 秦一号三千万人列计算机 (16-bit 门电路)</text>
+
+  <rect x="446" y="248" width="308" height="36" rx="3" fill="#080B12" stroke="#1E293B" stroke-width="1"/>
+  <circle cx="460" cy="266" r="2.5" fill="#B84A39"/>
+  <text x="472" y="270" class="sans" font-size="11" fill="#94A3B8">192号终局: 电子超算 → 严格证明混沌不可解</text>
+
+  <!-- Arrow Col 2 -> Col 3 -->
+  <line x1="778" y1="180" x2="808" y2="180" stroke="#7AA2C4" stroke-width="1.6" marker-end="url(#arrow-ice)"/>
+
+  <!-- ===================================================================== -->
+  <!-- COLUMN 3: 03 · 异步脱水与多大陆并行纪元                                 -->
+  <!-- ===================================================================== -->
+  <rect x="816" y="62" width="348" height="236" rx="4" fill="#0D121D" stroke="#1E293B" stroke-width="1"/>
+  <line x1="816" y1="62" x2="1164" y2="62" stroke="#B84A39" stroke-width="2.5"/>
+  <text x="836" y="89" class="sans" font-size="13" font-weight="600" fill="#E2E8F0">03 · 异步脱水与多大陆并行纪元</text>
+  <line x1="836" y1="102" x2="1144" y2="102" stroke="#1E293B" stroke-width="1"/>
+
+  <rect x="836" y="116" width="308" height="36" rx="3" fill="#080B12" stroke="#1E293B" stroke-width="1"/>
+  <circle cx="850" cy="134" r="2.5" fill="#B84A39"/>
+  <text x="862" y="138" class="sans" font-size="11" fill="#E2E8F0">下线即脱水折叠入干仓 · 上线即跨代浸泡唤醒</text>
+
+  <rect x="836" y="160" width="308" height="36" rx="3" fill="#080B12" stroke="#1E293B" stroke-width="1"/>
+  <circle cx="850" cy="178" r="2.5" fill="#B84A39"/>
+  <text x="862" y="182" class="sans" font-size="11" fill="#E2E8F0">全局原子递增文明序号 (#001 — #192)</text>
+
+  <rect x="836" y="204" width="308" height="36" rx="3" fill="#080B12" stroke="#1E293B" stroke-width="1"/>
+  <circle cx="850" cy="222" r="2.5" fill="#B84A39"/>
+  <text x="862" y="226" class="sans" font-size="11" fill="#E2E8F0">同一星球多大陆聚落并行演化与无线电交汇</text>
+
+  <rect x="836" y="248" width="308" height="36" rx="3" fill="#080B12" stroke="#1E293B" stroke-width="1"/>
+  <circle cx="850" cy="266" r="2.5" fill="#C99A5B"/>
+  <text x="862" y="270" class="sans" font-size="11" fill="#94A3B8">末日抢刻深层地壳碑林 · 终局质子折叠与星海远征</text>
+
+  <!-- ===================================================================== -->
+  <!-- BOTTOM FEEDBACK BUS                                                   -->
+  <!-- ===================================================================== -->
+  <path d="M 990 298 L 990 316 L 210 316 L 210 302" fill="none" stroke="#C99A5B" stroke-width="1.5" marker-end="url(#arrow-brass)"/>
+  <line x1="600" y1="298" x2="600" y2="316" stroke="#C99A5B" stroke-width="1.5"/>
+  <circle cx="600" cy="316" r="3" fill="#C99A5B"/>
+
+  <text x="36" y="339" class="mono" font-size="10.5" fill="#64748B">微冲量耦合: 10⁻²⁰ m/s</text>
+  <text x="640" y="339" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#C99A5B">全员蝴蝶效应回路：大规模浸泡改变行星反照率（雅科夫斯基辐射反冲）+ 巨型工程微扰 → 经三体鞍点指数级放大改写未来纪元</text>
+</svg>
