@@ -1,41 +1,133 @@
-[gd_scene load_steps=10 format=3]
+[gd_scene load_steps=27 format=3]
 
 [ext_resource type="Script" path="res://scripts/embodied_walker.gd" id="1_walker_script"]
+[ext_resource type="Shader" path="res://shaders/shang_bronze_taotie.gdshader" id="2_bronze_shader"]
 
 [sub_resource type="CapsuleShape3D" id="shape_capsule"]
 radius = 0.42
 height = 1.8
 
 [sub_resource type="StandardMaterial3D" id="mat_robe"]
-albedo_color = Color(0.36, 0.3, 0.24, 1)
-roughness = 0.92
+albedo_color = Color(0.14, 0.16, 0.21, 1)
+roughness = 0.88
 
 [sub_resource type="StandardMaterial3D" id="mat_mantle"]
-albedo_color = Color(0.21, 0.18, 0.14, 1)
-roughness = 0.95
+albedo_color = Color(0.09, 0.1, 0.13, 1)
+roughness = 0.92
+
+[sub_resource type="StandardMaterial3D" id="mat_skin"]
+albedo_color = Color(0.76, 0.64, 0.54, 1)
+roughness = 0.72
+
+[sub_resource type="StandardMaterial3D" id="mat_jade"]
+albedo_color = Color(0.36, 0.72, 0.58, 1)
+roughness = 0.18
+metallic = 0.15
+emission_enabled = true
+emission = Color(0.18, 0.42, 0.34, 1)
+emission_energy_multiplier = 0.28
+
+[sub_resource type="StandardMaterial3D" id="mat_vermilion_sash"]
+albedo_color = Color(0.52, 0.095, 0.068, 1)
+roughness = 0.62
+metallic = 0.08
+
+[sub_resource type="ShaderMaterial" id="mat_bronze_trim"]
+render_priority = 0
+shader = ExtResource("2_bronze_shader")
+shader_parameter/pattern_scale = 3.2
+shader_parameter/taotie_band_freq = 1.0
+shader_parameter/patina_amount = 0.22
+shader_parameter/gold_inlay_amount = 0.85
+shader_parameter/relief_strength = 0.95
+shader_parameter/use_object_space = true
 
 [sub_resource type="StandardMaterial3D" id="mat_leather_roll"]
 albedo_color = Color(0.56, 0.44, 0.31, 1)
 roughness = 0.86
 
-[sub_resource type="CapsuleMesh" id="mesh_robe"]
+[sub_resource type="CylinderMesh" id="mesh_skirt"]
 material = SubResource("mat_robe")
-radius = 0.34
-height = 1.48
+top_radius = 0.24
+bottom_radius = 0.44
+height = 0.92
+radial_segments = 24
+
+[sub_resource type="TorusMesh" id="mesh_hem_trim"]
+material = SubResource("mat_vermilion_sash")
+inner_radius = 0.38
+outer_radius = 0.45
+rings = 24
+ring_segments = 8
+
+[sub_resource type="CylinderMesh" id="mesh_robe"]
+material = SubResource("mat_robe")
+top_radius = 0.23
+bottom_radius = 0.25
+height = 0.56
+radial_segments = 20
+
+[sub_resource type="BoxMesh" id="mesh_collar_lapel"]
+material = SubResource("mat_vermilion_sash")
+size = Vector3(0.085, 0.36, 0.05)
 
 [sub_resource type="CylinderMesh" id="mesh_mantle"]
 material = SubResource("mat_mantle")
-top_radius = 0.24
-bottom_radius = 0.44
-height = 0.56
-radial_segments = 16
+top_radius = 0.19
+bottom_radius = 0.38
+height = 0.36
+radial_segments = 20
+
+[sub_resource type="BoxMesh" id="mesh_wide_sleeve"]
+material = SubResource("mat_robe")
+size = Vector3(0.2, 0.58, 0.42)
+
+[sub_resource type="BoxMesh" id="mesh_sleeve_cuff"]
+material = SubResource("mat_vermilion_sash")
+size = Vector3(0.22, 0.09, 0.44)
+
+[sub_resource type="TorusMesh" id="mesh_waist_sash"]
+material = SubResource("mat_vermilion_sash")
+inner_radius = 0.21
+outer_radius = 0.285
+rings = 24
+ring_segments = 10
+
+[sub_resource type="BoxMesh" id="mesh_belt_clasp"]
+material = SubResource("mat_bronze_trim")
+size = Vector3(0.14, 0.09, 0.06)
+
+[sub_resource type="BoxMesh" id="mesh_sash_ribbon"]
+material = SubResource("mat_vermilion_sash")
+size = Vector3(0.06, 0.52, 0.025)
+
+[sub_resource type="TorusMesh" id="mesh_jade_bi"]
+material = SubResource("mat_jade")
+inner_radius = 0.032
+outer_radius = 0.082
+rings = 20
+ring_segments = 8
 
 [sub_resource type="SphereMesh" id="mesh_head"]
+material = SubResource("mat_skin")
+radius = 0.165
+height = 0.33
+radial_segments = 18
+rings = 12
+
+[sub_resource type="CylinderMesh" id="mesh_scholar_crown"]
 material = SubResource("mat_mantle")
-radius = 0.2
-height = 0.4
+top_radius = 0.105
+bottom_radius = 0.145
+height = 0.28
 radial_segments = 16
-rings = 10
+
+[sub_resource type="CylinderMesh" id="mesh_crown_pin"]
+material = SubResource("mat_bronze_trim")
+top_radius = 0.015
+bottom_radius = 0.015
+height = 0.38
+radial_segments = 10
 
 [sub_resource type="CylinderMesh" id="mesh_scroll"]
 material = SubResource("mat_leather_roll")
@@ -43,6 +135,13 @@ top_radius = 0.16
 bottom_radius = 0.16
 height = 1.28
 radial_segments = 16
+
+[sub_resource type="TorusMesh" id="mesh_scroll_strap"]
+material = SubResource("mat_bronze_trim")
+inner_radius = 0.15
+outer_radius = 0.185
+rings = 16
+ring_segments = 8
 
 [node name="EmbodiedWalker" type="CharacterBody3D"]
 script = ExtResource("1_walker_script")
@@ -54,22 +153,90 @@ shape = SubResource("shape_capsule")
 [node name="AvatarVisual" type="Node3D" parent="."]
 visible = false
 
+[node name="RobeSkirt" type="MeshInstance3D" parent="AvatarVisual"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.46, 0)
+mesh = SubResource("mesh_skirt")
+
+[node name="RobeHemTrim" type="MeshInstance3D" parent="AvatarVisual"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.06, 0)
+mesh = SubResource("mesh_hem_trim")
+
 [node name="RobeBody" type="MeshInstance3D" parent="AvatarVisual"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.86, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.18, 0)
 mesh = SubResource("mesh_robe")
 
+[node name="CrossCollarLeft" type="MeshInstance3D" parent="AvatarVisual"]
+transform = Transform3D(0.866025, 0.5, 0, -0.5, 0.866025, 0, 0, 0, 1, -0.06, 1.32, -0.22)
+mesh = SubResource("mesh_collar_lapel")
+
+[node name="CrossCollarRight" type="MeshInstance3D" parent="AvatarVisual"]
+transform = Transform3D(0.866025, -0.5, 0, 0.5, 0.866025, 0, 0, 0, 1, 0.06, 1.32, -0.23)
+mesh = SubResource("mesh_collar_lapel")
+
 [node name="RobeMantle" type="MeshInstance3D" parent="AvatarVisual"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.24, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.36, 0)
 mesh = SubResource("mesh_mantle")
+
+[node name="SleeveLeft" type="MeshInstance3D" parent="AvatarVisual"]
+transform = Transform3D(0.939693, 0.34202, 0, -0.34202, 0.939693, 0, 0, 0, 1, -0.36, 1.06, -0.04)
+mesh = SubResource("mesh_wide_sleeve")
+
+[node name="SleeveCuffLeft" type="MeshInstance3D" parent="AvatarVisual/SleeveLeft"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.26, 0)
+mesh = SubResource("mesh_sleeve_cuff")
+
+[node name="SleeveRight" type="MeshInstance3D" parent="AvatarVisual"]
+transform = Transform3D(0.939693, -0.34202, 0, 0.34202, 0.939693, 0, 0, 0, 1, 0.36, 1.06, -0.04)
+mesh = SubResource("mesh_wide_sleeve")
+
+[node name="SleeveCuffRight" type="MeshInstance3D" parent="AvatarVisual/SleeveRight"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.26, 0)
+mesh = SubResource("mesh_sleeve_cuff")
+
+[node name="WaistSash" type="MeshInstance3D" parent="AvatarVisual"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.94, 0)
+mesh = SubResource("mesh_waist_sash")
+
+[node name="BeltClasp" type="MeshInstance3D" parent="AvatarVisual"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.94, -0.27)
+mesh = SubResource("mesh_belt_clasp")
+
+[node name="SashRibbonLeft" type="MeshInstance3D" parent="AvatarVisual"]
+transform = Transform3D(0.984808, 0.173648, 0, -0.173648, 0.984808, 0, 0, 0, 1, -0.06, 0.65, -0.29)
+mesh = SubResource("mesh_sash_ribbon")
+
+[node name="SashRibbonRight" type="MeshInstance3D" parent="AvatarVisual"]
+transform = Transform3D(0.984808, -0.173648, 0, 0.173648, 0.984808, 0, 0, 0, 1, 0.06, 0.65, -0.29)
+mesh = SubResource("mesh_sash_ribbon")
+
+[node name="JadePendant" type="MeshInstance3D" parent="AvatarVisual"]
+transform = Transform3D(0.866025, 0, 0.5, 0.5, 0, -0.866025, 0, 1, 0, -0.22, 0.72, -0.24)
+mesh = SubResource("mesh_jade_bi")
 
 [node name="HeadMesh" type="MeshInstance3D" parent="AvatarVisual"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.66, 0)
 mesh = SubResource("mesh_head")
 
+[node name="ScholarCrown" type="MeshInstance3D" parent="AvatarVisual"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.92, 0.01)
+mesh = SubResource("mesh_scholar_crown")
+
+[node name="CrownPin" type="MeshInstance3D" parent="AvatarVisual/ScholarCrown"]
+transform = Transform3D(0, -1, 0, 1, 0, 0, 0, 0, 1, 0, -0.03, 0)
+mesh = SubResource("mesh_crown_pin")
+
 [node name="CarriedScrollMesh" type="MeshInstance3D" parent="AvatarVisual"]
 visible = false
 transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, 0, 1.18, 0.36)
 mesh = SubResource("mesh_scroll")
+
+[node name="ScrollStrapA" type="MeshInstance3D" parent="AvatarVisual/CarriedScrollMesh"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.34, 0)
+mesh = SubResource("mesh_scroll_strap")
+
+[node name="ScrollStrapB" type="MeshInstance3D" parent="AvatarVisual/CarriedScrollMesh"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.34, 0)
+mesh = SubResource("mesh_scroll_strap")
 
 [node name="HeadPivot" type="Node3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.65, 0)

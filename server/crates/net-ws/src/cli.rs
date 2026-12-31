@@ -42,6 +42,11 @@ pub struct Cli {
     #[arg(long, env = "CIV192_UPDATES_DIR", global = true)]
     pub updates_dir: Option<PathBuf>,
 
+    /// Optional bandwidth cap in Mbps for streaming `GET /updates/*` client packages
+    /// (unset or `<= 0.0` = unlimited for gigabit LAN; e.g. `20.0` for home-broadband WAN).
+    #[arg(long, env = "CIV192_UPDATES_MAX_MBPS", global = true)]
+    pub updates_max_mbps: Option<f64>,
+
     /// Tracing log filter directive (e.g. `info`, `net_ws=debug,info`).
     #[arg(long, env = "CIV192_RUST_LOG", default_value = "info", global = true)]
     pub rust_log: String,

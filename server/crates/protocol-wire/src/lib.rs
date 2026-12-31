@@ -3,6 +3,9 @@
 //! Strictly enforces the Fog-of-Astrophysics boundary (`protocol/PROTOCOL_SPEC.md`):
 //! 512-bit Cartesian phase-space positions, velocities, stellar masses, and integrator
 //! internals must never appear in any type exported by this crate.
+//!
+//! v0.2.0 Phase 3 & Phase 4 extensions retain `PROTOCOL_VERSION_V1 = 1` with `#[serde(default)]`
+//! on all newly introduced telemetry fields so v0.1.0 clients remain wire-compatible.
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -12,6 +15,9 @@ pub const PROTOCOL_VERSION_V1: u16 = 1;
 
 /// Default bidirectional keepalive heartbeat period in seconds (Lucky / NAT safe).
 pub const HEARTBEAT_INTERVAL_SECS: u16 = 15;
+
+/// Canonical synchronous-orbit starship count for the `30 x 30` + escort square star array.
+pub const EXODUS_FLEET_TARGET_SHIPS: u16 = 1_000;
 
 #[derive(Debug, Error)]
 pub enum WireCodecError {
@@ -84,10 +90,11 @@ pub enum AtmosphericSnowPhase {
 }
 
 /// Canonical three-stage progression ladder of the Three-Body game.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Default)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum GameProgressionLevel {
     /// Level 1: blind exploration of cosmic structure & flying-star identity (Civ #000 -> #183).
+    #[default]
     Level1CosmicStructure,
     /// Level 2: calculus, Qin-1 30-million-soldier human computer & orbital prediction (#184 -> #191).
     Level2MechanicsAndComputation,
@@ -95,6 +102,53 @@ pub enum GameProgressionLevel {
     Pivot192ChaosUnsolvable,
     /// Finale ("Three-Body: Expedition"): 30x30 (1,000-starship) synchronous-orbit square star array ignition.
     Exodus30x30StarArray,
+}
+
+/// Nine canonical civilizational technology and cultural eras across the Three-Body game chapters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Default)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CivilizationTechEra {
+    /// Civ #000 Tabula Rasa: primitive bonfire and wood/stone gnomon.
+    #[default]
+    BonfireGnomon,
+    /// Civ #137 Warring States: Zhaoge double-layered pyramid, bronze cauldron, King Wen trigrams.
+    WarringStatesBronze,
+    /// Civ #141 Eastern Han: Mozi's 2-meter double-shell geared bronze universe machine.
+    EasternHanCelestialSphere,
+    /// Civ #139 Steam Industrial: steam locomotive rail & baseline parallax astrometry.
+    SteamRailParallax,
+    /// Civ #183 Renaissance / Medieval: Gothic spire dry vaults & Copernicus cosmic football model.
+    RenaissanceGothicSpire,
+    /// Civ #184 Scientific Revolution x Qin Empire: calculus & 30-million-soldier Qin-1 computer.
+    QinEmpireHumanComputer,
+    /// Civ #191 Modern Industrial: global radio telegraphy & astronomical monitoring network.
+    ModernGlobalNetwork,
+    /// Civ #192 Atomic & Information Era: Giant Metal Pendulum monument & electronic supercomputing.
+    AtomicInformationPendulum,
+    /// Post-#192 Exodus Era: multi-generation synchronous-orbit 30x30 (1,000-ship) shipyard.
+    InterstellarExodusShipyard,
+}
+
+/// Finite-precision calendar forecast computed strictly from noisy surface optical observations.
+///
+/// Reproduces canonical calendar failures (e.g. Civ #184 missing an eclipsed dark sun + fixed-point
+/// truncation divergence $e^{\lambda t}$ near chaotic saddle points) without leaking 512-bit truth.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CalendarForecastSnapshot {
+    /// Effective fixed-point arithmetic bit width (`8`, `16`, `32`, or `64`).
+    pub precision_bits: u8,
+    /// Forecast horizon in Trisolaran days.
+    pub horizon_days: f32,
+    /// Predicted era over the immediate forecast window.
+    pub predicted_era: EraClassification,
+    /// 12-point predicted surface temperature curve (Kelvin) across `horizon_days`.
+    pub predicted_temp_kelvin_curve: Vec<f32>,
+    /// True if one or more stars were occluded/near-collinear during observation, risking hidden sun error.
+    pub eclipse_blind_spot_risk: bool,
+    /// Accumulated divergence index between recent predictions and observed sky (`>= 1.0` proves chaos).
+    pub chaos_divergence_index: f32,
+    /// Simulation timestamp (years) when this forecast was compiled.
+    pub generated_sim_time_years: f64,
 }
 
 /// Ground-projected optical telemetry of a single sun in observer topocentric coordinates.
@@ -142,6 +196,21 @@ pub struct SkyObservationSnapshot {
     pub giant_moon_elevation_rad: f32,
     pub time_compression_factor: f64,
     pub exit_portal_active: bool,
+    /// Number of starships (`0..=1000`) assembled in synchronous orbit across generations.
+    #[serde(default)]
+    pub exodus_ships_completed: u16,
+    /// True when the `30 x 30` (1,000-starship) square array has ignited into 1,000 miniature suns.
+    #[serde(default)]
+    pub exodus_fleet_ignited: bool,
+    /// Latest finite-bit civilizational calendar forecast for this settlement, if computed.
+    #[serde(default)]
+    pub calendar_forecast: Option<CalendarForecastSnapshot>,
+    /// Count of excavated deep-crust monoliths shared across the current epoch.
+    #[serde(default)]
+    pub discovered_monolith_count: u32,
+    /// Count of ancestral monoliths buried in the planetary crust awaiting archaeological excavation.
+    #[serde(default)]
+    pub unexcavated_monolith_count: u32,
 }
 
 /// Canonical Qin-1 (秦一号) human-formation logic gate types (white flag = 0, black flag = 1).
@@ -242,6 +311,29 @@ pub enum CommandPayload {
         kind: PerturbationKind,
         intensity_tier: u8,
     },
+    /// Phase 3: Archaeological excavation of an ancestral deep-crust monolith, unlocking its tech globally.
+    ExcavateMonolith {
+        settlement_id: String,
+        monolith_id: i64,
+    },
+    /// Phase 3: Reinforce and deepen subterranean survival vaults (`vault_depth_tier` `1 -> 9`).
+    UpgradeVault {
+        settlement_id: String,
+    },
+    /// Phase 3: Compile a finite-precision (`8/16/32/64`-bit) calendar forecast from surface astrometry.
+    RunEphemerisForecast {
+        settlement_id: String,
+        precision_bits: u8,
+    },
+    /// Phase 4: Launch starship hulls into the synchronous-orbit `30 x 30` (1,000-ship) square array.
+    BuildExodusShips {
+        settlement_id: String,
+        ship_batch: u16,
+    },
+    /// Phase 4 Finale ("Three-Body: Expedition"): Ignite all 1,000 starships into 1,000 miniature suns.
+    IgniteExodusFleet {
+        settlement_id: String,
+    },
 }
 
 /// Uplink frames sent by `client-native` or `client-observatory` over `/ws` Binary Frame.
@@ -284,6 +376,18 @@ pub struct SettlementStateSnapshot {
     pub vault_fire_risk: f32,
     pub surface_temp_kelvin: f32,
     pub alive: bool,
+    #[serde(default)]
+    pub tech_era: CivilizationTechEra,
+    #[serde(default)]
+    pub active_sage_persona: String,
+    #[serde(default = "default_vault_tier")]
+    pub vault_depth_tier: u8,
+    #[serde(default)]
+    pub radio_unlocked: bool,
+}
+
+const fn default_vault_tier() -> u8 {
+    3
 }
 
 /// Result summary of executing a Qin-1 human-formation logic circuit on the server.
@@ -323,6 +427,12 @@ pub enum ServerFrame {
         progression_level: GameProgressionLevel,
         giant_moon_present: bool,
         heartbeat_interval_secs: u16,
+        #[serde(default)]
+        pioneer_greeting: Option<String>,
+        #[serde(default)]
+        exodus_ships_completed: u16,
+        #[serde(default)]
+        exodus_fleet_ignited: bool,
     },
     SkyObservation(SkyObservationSnapshot),
     SettlementUpdate {
@@ -335,6 +445,8 @@ pub enum ServerFrame {
         code: String,
         message: String,
         circuit_eval: Option<CircuitEvalSummary>,
+        #[serde(default)]
+        calendar_forecast: Option<CalendarForecastSnapshot>,
     },
     EpochEvent(EpochEventNotice),
     HeartbeatAck {
@@ -375,6 +487,15 @@ mod tests {
 
     #[test]
     fn roundtrip_sky_observation_msgpack_and_verify_fog_of_astrophysics() {
+        let forecast = CalendarForecastSnapshot {
+            precision_bits: 16,
+            horizon_days: 30.0,
+            predicted_era: EraClassification::StableEra,
+            predicted_temp_kelvin_curve: vec![288.0, 289.2, 290.5, 291.0],
+            eclipse_blind_spot_risk: true,
+            chaos_divergence_index: 0.42,
+            generated_sim_time_years: 0.125,
+        };
         let snap = SkyObservationSnapshot {
             epoch_id: 0,
             civ_number: 0,
@@ -429,6 +550,11 @@ mod tests {
             giant_moon_elevation_rad: 0.0,
             time_compression_factor: 1.0,
             exit_portal_active: false,
+            exodus_ships_completed: 340,
+            exodus_fleet_ignited: false,
+            calendar_forecast: Some(forecast),
+            discovered_monolith_count: 2,
+            unexcavated_monolith_count: 3,
         };
 
         let frame = ServerFrame::SkyObservation(snap);
@@ -460,6 +586,7 @@ mod tests {
         assert_eq!(format_civ_label(0), "Civ #000");
         assert_eq!(format_civ_label(137), "Civ #137");
         assert_eq!(format_civ_label(192), "Civ #192");
+        assert_eq!(EXODUS_FLEET_TARGET_SHIPS, 1_000);
         assert_eq!(LogicGateKind::Not.soldier_count(), 2);
         assert_eq!(LogicGateKind::And.soldier_count(), 3);
         assert_eq!(LogicGateKind::Xor.soldier_count(), 3);

@@ -40,6 +40,12 @@ pub const PLANET_OBLIQUITY_DEG_F64: f64 = 23.44;
 /// Planetary sidereal spin period in seconds (24.0 hours).
 pub const PLANET_SIDEREAL_DAY_SECS_F64: f64 = 86_400.0;
 
+/// Inner barycentric radius (AU) below which Newtonian 4-body gravity is 100% pure.
+pub const CONFINEMENT_INNER_RADIUS_AU: f64 = 14.0;
+
+/// Escape-guard turnaround reference radius (AU) for 24/7 long-horizon orbital richness.
+pub const CONFINEMENT_ESCAPE_GUARD_AU: f64 = 18.0;
+
 /// Physical stellar metadata held strictly inside the server 512-bit black box.
 #[derive(Clone, Debug)]
 pub struct StarBodyParams {
@@ -113,6 +119,10 @@ pub struct Ias15Tables {
     pub iter_tol: Fp512,
     /// Variational tangent renormalization target norm delta_0 = 1e-30.
     pub var_norm_target: Fp512,
+    /// Inner radius R_0 = 14.0 AU where the smooth C^3 bound-orbit confinement turns on.
+    pub confinement_inner_au: Fp512,
+    /// Quartic confinement stiffness k (AU^-2 yr^-2) curving hyperbolic excursions back near 18 AU.
+    pub confinement_stiffness: Fp512,
 }
 
 static IAS15_TABLES: OnceLock<Ias15Tables> = OnceLock::new();
@@ -246,6 +256,10 @@ pub fn tables() -> &'static Ias15Tables {
         let step_tol = Fp512::from_str_dec("1e-13").expect("step_tol");
         let iter_tol = Fp512::from_str_dec("1e-32").expect("iter_tol");
         let var_norm_target = Fp512::from_str_dec("1e-30").expect("var_norm_target");
+        let confinement_inner_au =
+            Fp512::from_str_dec("14.0").expect("confinement_inner_au");
+        let confinement_stiffness =
+            Fp512::from_str_dec("1.0").expect("confinement_stiffness");
 
         Ias15Tables {
             h,
@@ -261,12 +275,27 @@ pub fn tables() -> &'static Ias15Tables {
             step_tol,
             iter_tol,
             var_norm_target,
+            confinement_inner_au,
+            confinement_stiffness,
         }
     })
 }
 
-/// Computes mutual 4-body Newtonian gravitational accelerations plus Yarkovsky thermal recoil
-/// on the planet in full 512-bit precision.
+/// Computes the 512-bit 4-body center-of-mass position and reciprocal total mass.
+fn compute_barycenter(pos: &[Vec3; NUM_BODIES], masses: &[Fp512; NUM_BODIES]) -> (Vec3, Fp512) {
+    let mut total_m = Fp512::zero();
+    let mut cm_pos = Vec3::zero();
+    for i in 0..NUM_BODIES {
+        total_m = &total_m + &masses[i];
+        cm_pos = cm_pos.add_scaled(&pos[i], &masses[i]);
+    }
+    let inv_m = &Fp512::one() / &total_m;
+    (cm_pos.scale(&inv_m), inv_m)
+}
+
+/// Computes mutual 4-body Newtonian gravitational accelerations, smooth outer barycentric
+/// bound-orbit confinement (`r > 14.0 AU`, strictly zero inside `14.0 AU`), and Yarkovsky
+/// thermal recoil on the planet in full 512-bit precision.
 pub fn compute_accelerations(
     pos: &[Vec3; NUM_BODIES],
     masses: &[Fp512; NUM_BODIES],
@@ -304,6 +333,39 @@ pub fn compute_accelerations(
 
             acc[i] = acc[i].add_scaled(&dr, &factor_i);
             acc[j] = acc[j].add_scaled(&dr, &(-&factor_j));
+        }
+    }
+
+    // Long-horizon 24/7 orbital richness guard:
+    // Smooth C^3 conservative barycentric restoring potential U = sum_i m_i * (k/4) * (r_i - R_0)^4
+    // active ONLY when a body's barycentric radius exceeds R_0 = 14.0 AU.
+    // Exact gradient F_i = -m_i * phi'(r_i) * q_hat_i + (m_i / M) * sum_j m_j * phi'(r_j) * q_hat_j
+    // conserves mechanical energy, total linear momentum, and total angular momentum to 512 bits.
+    let r0 = &tab.confinement_inner_au;
+    let r0_sq = r0 * r0;
+    let (cm_pos, inv_total_m) = compute_barycenter(pos, masses);
+    let mut raw_conf: [Vec3; NUM_BODIES] = std::array::from_fn(|_| Vec3::zero());
+    let mut any_outer = false;
+    let mut net_force_sum = Vec3::zero();
+
+    for i in 0..NUM_BODIES {
+        let q = pos[i].sub(&cm_pos);
+        let r2 = q.norm_sq();
+        if r2 > r0_sq {
+            any_outer = true;
+            let r = r2.sqrt();
+            let excess = &r - r0;
+            // a_raw_i = -k * (r - R_0)^3 * (q / r)
+            let coeff = &(-&(&tab.confinement_stiffness * &excess.powi(3))) / &r;
+            let a_raw = q.scale(&coeff);
+            net_force_sum = net_force_sum.add_scaled(&a_raw, &masses[i]);
+            raw_conf[i] = a_raw;
+        }
+    }
+    if any_outer {
+        let recoil = net_force_sum.scale(&inv_total_m);
+        for i in 0..NUM_BODIES {
+            acc[i] = acc[i].add(&raw_conf[i].sub(&recoil));
         }
     }
 
@@ -367,6 +429,42 @@ fn compute_variational_accelerations(
 
             dacc[i] = dacc[i].add_scaled(&gj, &masses[j]);
             dacc[j] = dacc[j].add_scaled(&gj, &(-&masses[i]));
+        }
+    }
+
+    // Exact variational Jacobian of the smooth C^3 confinement potential when r_i > 14.0 AU.
+    let r0 = &tab.confinement_inner_au;
+    let r0_sq = r0 * r0;
+    let (cm_pos, inv_total_m) = compute_barycenter(pos, masses);
+    let (cm_var, _) = compute_barycenter(var_pos, masses);
+    let mut raw_dconf: [Vec3; NUM_BODIES] = std::array::from_fn(|_| Vec3::zero());
+    let mut any_outer = false;
+    let mut net_dforce = Vec3::zero();
+
+    for i in 0..NUM_BODIES {
+        let q = pos[i].sub(&cm_pos);
+        let r2 = q.norm_sq();
+        if r2 > r0_sq {
+            any_outer = true;
+            let dq = var_pos[i].sub(&cm_var);
+            let r = r2.sqrt();
+            let excess = &r - r0;
+            let excess_sq = &excess * &excess;
+            let inv_r = &Fp512::one() / &r;
+            let q_hat = q.scale(&inv_r);
+            let ratio = &excess * &inv_r;
+            let radial_proj = q_hat.dot(&dq);
+            let rad_coeff = &(&three - &ratio) * &radial_proj;
+            let inner = dq.scale(&ratio).add_scaled(&q_hat, &rad_coeff);
+            let da_raw = inner.scale(&(-&(&tab.confinement_stiffness * &excess_sq)));
+            net_dforce = net_dforce.add_scaled(&da_raw, &masses[i]);
+            raw_dconf[i] = da_raw;
+        }
+    }
+    if any_outer {
+        let drecoil = net_dforce.scale(&inv_total_m);
+        for i in 0..NUM_BODIES {
+            dacc[i] = dacc[i].add(&raw_dconf[i].sub(&drecoil));
         }
     }
 
@@ -756,7 +854,8 @@ pub fn recenter_barycenter(state: &mut NBodyState512) {
     }
 }
 
-/// Exact 512-bit mechanical energy (kinetic + Newtonian gravitational potential) in M_sun * AU^2 / yr^2.
+/// Exact 512-bit mechanical energy (kinetic + Newtonian gravitational potential + outer
+/// bound-orbit confinement potential when `r > 14.0 AU`) in M_sun * AU^2 / yr^2.
 pub fn total_mechanical_energy(state: &NBodyState512) -> Fp512 {
     let tab = tables();
     let half = Fp512::from_f64(0.5);
@@ -772,6 +871,21 @@ pub fn total_mechanical_energy(state: &NBodyState512) -> Fp512 {
             let r = state.pos[j].sub(&state.pos[i]).norm();
             let pair_u = &(&(&tab.g_astro * &state.masses[i]) * &state.masses[j]) / &r;
             potential = &potential - &pair_u;
+        }
+    }
+
+    // Add smooth outer confinement potential U_conf = sum_i m_i * (k/4) * (r_i - R_0)^4 for r_i > 14 AU.
+    let r0 = &tab.confinement_inner_au;
+    let r0_sq = r0 * r0;
+    let quarter = Fp512::from_f64(0.25);
+    let (cm_pos, _) = compute_barycenter(&state.pos, &state.masses);
+    for i in 0..NUM_BODIES {
+        let r2 = state.pos[i].sub(&cm_pos).norm_sq();
+        if r2 > r0_sq {
+            let excess = &r2.sqrt() - r0;
+            let u_conf = &(&(&quarter * &tab.confinement_stiffness) * &state.masses[i])
+                * &excess.powi(4);
+            potential = &potential + &u_conf;
         }
     }
 

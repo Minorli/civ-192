@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package civ192.wire.v1;
 
-// Canonical wire schema for Civilization No. 192 (civ-192).
+// Canonical wire schema for Civilization No. 192 (civ-192) — v0.2.0 (Protocol v1 backward-compatible).
 // Transport: Single-port HTTP/1.1 Upgrade to Binary WebSocket (`GET /ws`, Opcode 0x02).
 // Security Boundary (Fog of Astrophysics):
 //   512-bit phase-space Cartesian coordinates, velocity vectors, stellar masses,
@@ -47,6 +47,18 @@ enum GameProgressionLevel {
   EXODUS_30X30_STAR_ARRAY = 3;
 }
 
+enum CivilizationTechEra {
+  TECH_BONFIRE_GNOMON = 0;
+  TECH_WARRING_STATES_BRONZE = 1;
+  TECH_EASTERN_HAN_CELESTIAL_SPHERE = 2;
+  TECH_STEAM_RAIL_PARALLAX = 3;
+  TECH_RENAISSANCE_GOTHIC_SPIRE = 4;
+  TECH_QIN_EMPIRE_HUMAN_COMPUTER = 5;
+  TECH_MODERN_GLOBAL_NETWORK = 6;
+  TECH_ATOMIC_INFORMATION_PENDULUM = 7;
+  TECH_INTERSTELLAR_EXODUS_SHIPYARD = 8;
+}
+
 enum LogicGateKind {
   GATE_NOT = 0;
   GATE_AND = 1;
@@ -77,6 +89,16 @@ message StellarOpticalBody {
   bool stationary_omen = 9;
 }
 
+message CalendarForecastSnapshot {
+  uint32 precision_bits = 1;
+  float horizon_days = 2;
+  EraClassification predicted_era = 3;
+  repeated float predicted_temp_kelvin_curve = 4;
+  bool eclipse_blind_spot_risk = 5;
+  float chaos_divergence_index = 6;
+  double generated_sim_time_years = 7;
+}
+
 message SkyObservationSnapshot {
   uint64 epoch_id = 1;
   uint64 civ_number = 2;
@@ -97,6 +119,12 @@ message SkyObservationSnapshot {
   float giant_moon_elevation_rad = 17;
   double time_compression_factor = 18;
   bool exit_portal_active = 19;
+  // v0.2.0 Phase 3 & Phase 4 backward-compatible extensions:
+  uint32 exodus_ships_completed = 20;
+  bool exodus_fleet_ignited = 21;
+  CalendarForecastSnapshot calendar_forecast = 22;
+  uint32 discovered_monolith_count = 23;
+  uint32 unexcavated_monolith_count = 24;
 }
 
 message ClientHello {
@@ -147,6 +175,29 @@ message MicroPerturbationCommand {
   uint32 intensity_tier = 3;
 }
 
+message ExcavateMonolithCommand {
+  string settlement_id = 1;
+  int64 monolith_id = 2;
+}
+
+message UpgradeVaultCommand {
+  string settlement_id = 1;
+}
+
+message RunEphemerisForecastCommand {
+  string settlement_id = 1;
+  uint32 precision_bits = 2;
+}
+
+message BuildExodusShipsCommand {
+  string settlement_id = 1;
+  uint32 ship_batch = 2;
+}
+
+message IgniteExodusFleetCommand {
+  string settlement_id = 1;
+}
+
 message ClientCommand {
   uint64 client_seq = 1;
   string idempotency_key = 2;
@@ -156,6 +207,11 @@ message ClientCommand {
     EngraveMonolithCommand engrave_monolith = 5;
     CommitCircuitCommand commit_circuit = 6;
     MicroPerturbationCommand micro_perturbation = 7;
+    ExcavateMonolithCommand excavate_monolith = 8;
+    UpgradeVaultCommand upgrade_vault = 9;
+    RunEphemerisForecastCommand run_ephemeris_forecast = 10;
+    BuildExodusShipsCommand build_exodus_ships = 11;
+    IgniteExodusFleetCommand ignite_exodus_fleet = 12;
   }
 }
 

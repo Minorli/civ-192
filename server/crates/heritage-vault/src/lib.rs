@@ -6,7 +6,9 @@ mod schema;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use protocol_wire::{format_civ_label, EpochEventNotice, GameProgressionLevel};
+use protocol_wire::{
+    format_civ_label, EpochEventNotice, GameProgressionLevel, EXODUS_FLEET_TARGET_SHIPS,
+};
 use rand::rngs::OsRng;
 use rand::RngCore;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -84,6 +86,17 @@ pub struct ArchivedSeasonSummary {
     pub archived_at_utc: String,
 }
 
+/// Cross-generation pioneer honor record persisted in `pioneer_hall_of_fame`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PioneerRecord {
+    pub player_handle: String,
+    pub honor_title: String,
+    pub achievement_code: String,
+    pub origin_civ_number: u64,
+    pub contributions_count: u64,
+    pub recorded_at_utc: String,
+}
+
 /// Authoritative server-side singleton checkpoint.
 ///
 /// `phase_space_blob_json` is strictly server-private and must never be serialized
@@ -97,6 +110,10 @@ pub struct UniverseCheckpoint {
     pub giant_moon_present: bool,
     pub species_memory_baseline: f32,
     pub phase_space_blob_json: Option<String>,
+    #[serde(default)]
+    pub exodus_ships_completed: u16,
+    #[serde(default)]
+    pub exodus_fleet_ignited: bool,
 }
 
 /// Parameters controlling `civ192-server admin reset`.
@@ -129,9 +146,15 @@ struct SeasonArchiveDocument {
     pub final_epoch_id: u64,
     pub final_species_memory_baseline: f32,
     pub giant_moon_formed: bool,
+    #[serde(default)]
+    pub exodus_ships_completed: u16,
+    #[serde(default)]
+    pub exodus_fleet_ignited: bool,
     pub archived_at_utc: String,
     pub chronicle_events: Vec<ChronicleRecord>,
     pub monoliths: Vec<MonolithRecord>,
+    #[serde(default)]
+    pub pioneers: Vec<PioneerRecord>,
 }
 
 /// SQLite WAL-backed persistence engine for the three-layer Shared Heritage Vault.
@@ -164,7 +187,8 @@ impl HeritageVault {
     pub fn load_checkpoint(&self) -> Result<UniverseCheckpoint, VaultError> {
         let row = self.conn.query_row(
             "SELECT season_id, epoch_id, global_civ_counter, progression_level,
-                    giant_moon_present, species_memory_baseline, phase_space_blob_json
+                    giant_moon_present, species_memory_baseline, phase_space_blob_json,
+                    exodus_ships_completed, exodus_fleet_ignited
              FROM universe_checkpoint
              WHERE id = 1",
             [],
@@ -177,9 +201,14 @@ impl HeritageVault {
                     r.get::<_, i64>(4)?,
                     r.get::<_, f64>(5)?,
                     r.get::<_, Option<String>>(6)?,
+                    r.get::<_, i64>(7)?,
+                    r.get::<_, i64>(8)?,
                 ))
             },
         )?;
+
+        let exodus_ships_completed = i64_to_u64(row.7, "exodus_ships_completed")?
+            .min(u64::from(EXODUS_FLEET_TARGET_SHIPS)) as u16;
 
         Ok(UniverseCheckpoint {
             season_id: i64_to_u64(row.0, "season_id")?,
@@ -189,6 +218,8 @@ impl HeritageVault {
             giant_moon_present: row.4 != 0,
             species_memory_baseline: (row.5 as f32).clamp(0.0, 1.0),
             phase_space_blob_json: row.6,
+            exodus_ships_completed,
+            exodus_fleet_ignited: row.8 != 0,
         })
     }
 
@@ -203,6 +234,7 @@ impl HeritageVault {
             )));
         }
 
+        let clamped_ships = cp.exodus_ships_completed.min(EXODUS_FLEET_TARGET_SHIPS);
         let now = now_utc_rfc3339();
         self.conn.execute(
             "UPDATE universe_checkpoint
@@ -213,7 +245,9 @@ impl HeritageVault {
                  giant_moon_present = ?5,
                  species_memory_baseline = ?6,
                  phase_space_blob_json = ?7,
-                 updated_at_utc = ?8
+                 exodus_ships_completed = ?8,
+                 exodus_fleet_ignited = ?9,
+                 updated_at_utc = ?10
              WHERE id = 1",
             params![
                 u64_to_i64(cp.season_id, "season_id")?,
@@ -223,8 +257,29 @@ impl HeritageVault {
                 i64::from(cp.giant_moon_present),
                 cp.species_memory_baseline as f64,
                 cp.phase_space_blob_json.as_deref(),
+                i64::from(clamped_ships),
+                i64::from(cp.exodus_fleet_ignited),
                 now,
             ],
+        )?;
+        Ok(())
+    }
+
+    /// Persists synchronous-orbit shipyard completion and fleet ignition state immediately.
+    pub fn save_exodus_progress(
+        &self,
+        ships_completed: u16,
+        fleet_ignited: bool,
+    ) -> Result<(), VaultError> {
+        let clamped_ships = ships_completed.min(EXODUS_FLEET_TARGET_SHIPS);
+        let now = now_utc_rfc3339();
+        self.conn.execute(
+            "UPDATE universe_checkpoint
+             SET exodus_ships_completed = ?1,
+                 exodus_fleet_ignited = ?2,
+                 updated_at_utc = ?3
+             WHERE id = 1",
+            params![i64::from(clamped_ships), i64::from(fleet_ignited), now],
         )?;
         Ok(())
     }
@@ -307,6 +362,144 @@ impl HeritageVault {
             params![monolith_id],
         )?;
         Ok(changed > 0)
+    }
+
+    /// Counts surviving monoliths (`weathering_integrity > 0.0`) split by discovery status.
+    ///
+    /// Returns `(discovered_count, unexcavated_count)` for `season_id`.
+    pub fn count_monoliths_by_discovery(&self, season_id: u64) -> Result<(u32, u32), VaultError> {
+        let season_i64 = u64_to_i64(season_id, "season_id")?;
+        let (discovered, unexcavated): (i64, i64) = self.conn.query_row(
+            "SELECT
+                 COALESCE(SUM(CASE WHEN discovered_in_current_epoch != 0 THEN 1 ELSE 0 END), 0),
+                 COALESCE(SUM(CASE WHEN discovered_in_current_epoch = 0 THEN 1 ELSE 0 END), 0)
+             FROM deep_crust_monoliths
+             WHERE season_id = ?1 AND weathering_integrity > 0.0",
+            params![season_i64],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        Ok((
+            u32::try_from(discovered.max(0)).unwrap_or(u32::MAX),
+            u32::try_from(unexcavated.max(0)).unwrap_or(u32::MAX),
+        ))
+    }
+
+    /// Records or increments a pioneer achievement in the season Hall of Fame.
+    ///
+    /// Blank or whitespace-only handles are ignored. Existing pioneers retain their
+    /// `origin_civ_number` while incrementing `contributions_count` and updating their
+    /// latest `honor_title` and `achievement_code`.
+    pub fn record_pioneer_achievement(
+        &self,
+        season_id: u64,
+        player_handle: &str,
+        honor_title: &str,
+        achievement_code: &str,
+        origin_civ: u64,
+    ) -> Result<(), VaultError> {
+        let handle = player_handle.trim();
+        if handle.is_empty() {
+            return Ok(());
+        }
+        let now = now_utc_rfc3339();
+        self.conn.execute(
+            "INSERT INTO pioneer_hall_of_fame (
+                season_id, player_handle, honor_title, achievement_code,
+                origin_civ_number, contributions_count, recorded_at_utc
+            ) VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6)
+            ON CONFLICT(season_id, player_handle) DO UPDATE SET
+                honor_title = excluded.honor_title,
+                achievement_code = excluded.achievement_code,
+                contributions_count = pioneer_hall_of_fame.contributions_count + 1,
+                recorded_at_utc = excluded.recorded_at_utc",
+            params![
+                u64_to_i64(season_id, "season_id")?,
+                handle,
+                honor_title.trim(),
+                achievement_code.trim(),
+                u64_to_i64(origin_civ, "origin_civ_number")?,
+                now,
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Looks up a returning pioneer in `pioneer_hall_of_fame` and formats a canonical
+    /// cross-generation greeting for `current_civ`.
+    pub fn lookup_pioneer_greeting(
+        &self,
+        season_id: u64,
+        player_handle: &str,
+        current_civ: u64,
+    ) -> Result<Option<String>, VaultError> {
+        let handle = player_handle.trim();
+        if handle.is_empty() {
+            return Ok(None);
+        }
+        let season_i64 = u64_to_i64(season_id, "season_id")?;
+        let row_opt = self
+            .conn
+            .query_row(
+                "SELECT honor_title, origin_civ_number, contributions_count
+                 FROM pioneer_hall_of_fame
+                 WHERE season_id = ?1 AND player_handle = ?2",
+                params![season_i64, handle],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, i64>(1)?,
+                        r.get::<_, i64>(2)?,
+                    ))
+                },
+            )
+            .optional()?;
+
+        let Some((honor_title, origin_i64, count_i64)) = row_opt else {
+            return Ok(None);
+        };
+
+        let origin = i64_to_u64(origin_i64, "origin_civ_number")?;
+        let count = i64_to_u64(count_i64, "contributions_count")?;
+        Ok(Some(format!(
+            "文明史册铭记着先驱「{handle}」（自 Civ #{origin:03} 起累计立下 {count} 项功勋 · {honor_title}），Civ #{current_civ:03} 观星院向你致敬。"
+        )))
+    }
+
+    /// Lists all pioneer honor records for `season_id` ordered by contribution count descending.
+    pub fn list_pioneers(&self, season_id: u64) -> Result<Vec<PioneerRecord>, VaultError> {
+        let season_i64 = u64_to_i64(season_id, "season_id")?;
+        let mut stmt = self.conn.prepare(
+            "SELECT player_handle, honor_title, achievement_code,
+                    origin_civ_number, contributions_count, recorded_at_utc
+             FROM pioneer_hall_of_fame
+             WHERE season_id = ?1
+             ORDER BY contributions_count DESC, origin_civ_number ASC, id ASC",
+        )?;
+
+        let rows = stmt.query_map(params![season_i64], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, i64>(3)?,
+                r.get::<_, i64>(4)?,
+                r.get::<_, String>(5)?,
+            ))
+        })?;
+
+        let mut records = Vec::new();
+        for row in rows {
+            let row = row?;
+            records.push(PioneerRecord {
+                player_handle: row.0,
+                honor_title: row.1,
+                achievement_code: row.2,
+                origin_civ_number: i64_to_u64(row.3, "origin_civ_number")?,
+                contributions_count: i64_to_u64(row.4, "contributions_count")?,
+                recorded_at_utc: row.5,
+            });
+        }
+        Ok(records)
     }
 
     /// Lists all monoliths recorded for `season_id` ordered by stratum depth and insertion id.
@@ -664,10 +857,11 @@ impl HeritageVault {
 
     /// Executes an in-universe `Epoch Wipe` (`Civ #N -> Civ #(N+1)`).
     ///
-    /// Preserves `season_id` and 512-bit `phase_space_blob_json` orbital continuity,
-    /// weathers shallow monoliths while shielding deep bedrock strata, filters
-    /// subterranean survival vaults and offline player rolls against catastrophe
-    /// thresholds, and monotonically advances `species_memory_baseline`.
+    /// Preserves `season_id`, 512-bit `phase_space_blob_json` orbital continuity,
+    /// synchronous-orbit shipyard state (`exodus_ships_completed`, `exodus_fleet_ignited`),
+    /// and `pioneer_hall_of_fame`; weathers shallow monoliths while shielding deep bedrock
+    /// strata; filters subterranean survival vaults and offline player rolls against
+    /// catastrophe thresholds; and monotonically advances `species_memory_baseline`.
     ///
     /// Returns the newly updated `species_memory_baseline`.
     pub fn record_epoch_wipe(
@@ -849,11 +1043,13 @@ impl HeritageVault {
 
         let monoliths = self.list_monoliths(prev_season)?;
         let chronicles = self.list_all_chronicles_asc(prev_season)?;
+        let pioneers = self.list_pioneers(prev_season)?;
 
         let max_civ_number = chronicles
             .iter()
             .map(|c| c.civ_number)
             .chain(monoliths.iter().map(|m| m.origin_civ_number))
+            .chain(pioneers.iter().map(|p| p.origin_civ_number))
             .chain(std::iter::once(cp.global_civ_counter))
             .max()
             .unwrap_or(0);
@@ -871,9 +1067,12 @@ impl HeritageVault {
             final_epoch_id: cp.epoch_id,
             final_species_memory_baseline: cp.species_memory_baseline,
             giant_moon_formed: cp.giant_moon_present,
+            exodus_ships_completed: cp.exodus_ships_completed,
+            exodus_fleet_ignited: cp.exodus_fleet_ignited,
             archived_at_utc: now.clone(),
             chronicle_events: chronicles,
             monoliths,
+            pioneers,
         };
 
         let archive_bytes = serde_json::to_vec_pretty(&archive_doc)?;
@@ -928,6 +1127,10 @@ impl HeritageVault {
             "DELETE FROM chronicle_events WHERE season_id <= ?1",
             params![prev_season_i64],
         )?;
+        tx.execute(
+            "DELETE FROM pioneer_hall_of_fame WHERE season_id <= ?1",
+            params![prev_season_i64],
+        )?;
 
         tx.execute(
             "UPDATE universe_checkpoint
@@ -938,6 +1141,8 @@ impl HeritageVault {
                  giant_moon_present = 0,
                  species_memory_baseline = 0.0,
                  phase_space_blob_json = ?3,
+                 exodus_ships_completed = 0,
+                 exodus_fleet_ignited = 0,
                  updated_at_utc = ?4
              WHERE id = 1",
             params![
@@ -1103,8 +1308,12 @@ mod tests {
         assert!(!cp.giant_moon_present);
         assert_eq!(cp.species_memory_baseline, 0.0);
         assert!(cp.phase_space_blob_json.is_none());
+        assert_eq!(cp.exodus_ships_completed, 0);
+        assert!(!cp.exodus_fleet_ignited);
 
         assert!(vault.list_monoliths(1).expect("list monoliths").is_empty());
+        assert_eq!(vault.count_monoliths_by_discovery(1).expect("count"), (0, 0));
+        assert!(vault.list_pioneers(1).expect("list pioneers").is_empty());
         assert!(vault
             .list_chronicles(1, 50)
             .expect("list chronicles")
@@ -1382,6 +1591,8 @@ mod tests {
         );
         assert!(!new_cp.giant_moon_present);
         assert_eq!(new_cp.species_memory_baseline, 0.0);
+        assert_eq!(new_cp.exodus_ships_completed, 0);
+        assert!(!new_cp.exodus_fleet_ignited);
         assert_eq!(
             new_cp.phase_space_blob_json.as_deref(),
             Some(r#"{"seed":"new_512bit_state"}"#)
@@ -1433,5 +1644,271 @@ mod tests {
         assert!(cp.phase_space_blob_json.is_some());
 
         let _ = fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn v010_schema_migrates_non_destructively_and_is_idempotent() {
+        let tmp_dir = make_temp_dir("migrate_v010");
+        let db_path = tmp_dir.join("universe.db");
+
+        // Simulate a live v0.1.0 universe.db lacking exodus columns and pioneer_hall_of_fame.
+        {
+            let conn = Connection::open(&db_path).expect("create legacy db");
+            conn.execute_batch(
+                r#"
+                CREATE TABLE universe_checkpoint (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    season_id INTEGER NOT NULL DEFAULT 1,
+                    epoch_id INTEGER NOT NULL DEFAULT 0,
+                    global_civ_counter INTEGER NOT NULL DEFAULT 0,
+                    progression_level TEXT NOT NULL DEFAULT 'LEVEL1_COSMIC_STRUCTURE',
+                    giant_moon_present INTEGER NOT NULL DEFAULT 0,
+                    species_memory_baseline REAL NOT NULL DEFAULT 0.0,
+                    phase_space_blob_json TEXT,
+                    updated_at_utc TEXT NOT NULL
+                );
+                INSERT INTO universe_checkpoint (
+                    id, season_id, epoch_id, global_civ_counter, progression_level,
+                    giant_moon_present, species_memory_baseline, phase_space_blob_json,
+                    updated_at_utc
+                ) VALUES (
+                    1, 1, 7, 141, 'LEVEL1_COSMIC_STRUCTURE',
+                    0, 0.27, '{"legacy":"512bit_ok"}', '2026-01-01T00:00:00Z'
+                );
+                CREATE TABLE deep_crust_monoliths (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    season_id INTEGER NOT NULL,
+                    origin_civ_number INTEGER NOT NULL,
+                    settlement_id TEXT NOT NULL,
+                    stratum_tier INTEGER NOT NULL CHECK (stratum_tier BETWEEN 1 AND 9),
+                    title TEXT NOT NULL,
+                    inscription_payload TEXT NOT NULL,
+                    coords_lat_deg REAL NOT NULL,
+                    coords_lon_deg REAL NOT NULL,
+                    weathering_integrity REAL NOT NULL DEFAULT 1.0,
+                    discovered_in_current_epoch INTEGER NOT NULL DEFAULT 1,
+                    is_cross_season_relic INTEGER NOT NULL DEFAULT 0,
+                    created_at_utc TEXT NOT NULL
+                );
+                INSERT INTO deep_crust_monoliths (
+                    season_id, origin_civ_number, settlement_id, stratum_tier,
+                    title, inscription_payload, coords_lat_deg, coords_lon_deg,
+                    weathering_integrity, discovered_in_current_epoch, is_cross_season_relic,
+                    created_at_utc
+                ) VALUES (
+                    1, 137, 'zhaoge', 3, 'King Wen Trigrams', '48-year night',
+                    34.0, 114.0, 0.94, 1, 0, '2026-01-01T00:00:00Z'
+                );
+                "#,
+            )
+            .expect("seed legacy schema");
+        }
+
+        // First open triggers non-destructive ALTER TABLE + pioneer_hall_of_fame creation.
+        {
+            let vault = HeritageVault::open(&db_path).expect("open & migrate db");
+            let cp = vault.load_checkpoint().expect("load migrated checkpoint");
+            assert_eq!(cp.season_id, 1);
+            assert_eq!(cp.epoch_id, 7);
+            assert_eq!(cp.global_civ_counter, 141);
+            assert!((cp.species_memory_baseline - 0.27).abs() < 1e-5);
+            assert_eq!(
+                cp.phase_space_blob_json.as_deref(),
+                Some(r#"{"legacy":"512bit_ok"}"#)
+            );
+            assert_eq!(cp.exodus_ships_completed, 0);
+            assert!(!cp.exodus_fleet_ignited);
+
+            let monoliths = vault.list_monoliths(1).expect("legacy monolith intact");
+            assert_eq!(monoliths.len(), 1);
+            assert_eq!(monoliths[0].title, "King Wen Trigrams");
+
+            vault
+                .record_pioneer_achievement(1, "mozi", "宇宙机械先驱", "MOZI_SPHERE", 141)
+                .expect("write pioneer after migration");
+            vault
+                .save_exodus_progress(128, false)
+                .expect("write exodus after migration");
+        }
+
+        // Re-open to verify migration idempotency and retained data.
+        let vault2 = HeritageVault::open(&db_path).expect("re-open migrated db");
+        let cp2 = vault2.load_checkpoint().expect("load cp2");
+        assert_eq!(cp2.exodus_ships_completed, 128);
+        assert!(!cp2.exodus_fleet_ignited);
+        assert_eq!(vault2.list_pioneers(1).expect("pioneers").len(), 1);
+
+        drop(vault2);
+        let _ = fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn exodus_progress_and_pioneers_survive_epoch_wipe_and_reset_on_admin_reset() {
+        let tmp_dir = make_temp_dir("exodus_pioneers");
+        let archive_dir = tmp_dir.join("archives");
+        let vault = HeritageVault::open_in_memory().expect("open vault");
+
+        // Clamping safeguard on save_exodus_progress.
+        vault
+            .save_exodus_progress(1_500, false)
+            .expect("save clamped exodus");
+        assert_eq!(
+            vault.load_checkpoint().expect("load").exodus_ships_completed,
+            EXODUS_FLEET_TARGET_SHIPS
+        );
+
+        vault
+            .save_exodus_progress(420, false)
+            .expect("save partial fleet");
+
+        // Blank handle is silently ignored.
+        vault
+            .record_pioneer_achievement(1, "   ", "无效称号", "NOOP", 180)
+            .expect("ignore blank handle");
+        assert!(vault.list_pioneers(1).expect("pioneers").is_empty());
+        assert!(vault
+            .lookup_pioneer_greeting(1, "   ", 183)
+            .expect("blank lookup")
+            .is_none());
+
+        // Record pioneer twice: origin_civ_number stays 183, contributions increments to 2.
+        vault
+            .record_pioneer_achievement(
+                1,
+                "copernicus",
+                "日心与偏振揭秘者",
+                "LEVEL1_BREAKTHROUGH",
+                183,
+            )
+            .expect("record first");
+        vault
+            .record_pioneer_achievement(
+                1,
+                "copernicus",
+                "三体不可解见证者",
+                "PIVOT_192_PENDULUM",
+                192,
+            )
+            .expect("record second");
+
+        let greeting = vault
+            .lookup_pioneer_greeting(1, "copernicus", 195)
+            .expect("lookup greeting")
+            .expect("greeting exists");
+        assert!(greeting.contains("copernicus"));
+        assert!(greeting.contains("Civ #183"));
+        assert!(greeting.contains("2 项功勋"));
+        assert!(greeting.contains("三体不可解见证者"));
+        assert!(greeting.contains("Civ #195"));
+        assert!(vault
+            .lookup_pioneer_greeting(1, "unknown-stranger", 195)
+            .expect("lookup unknown")
+            .is_none());
+
+        // Epoch Wipe preserves both synchronous-orbit shipyard hulls and Hall of Fame.
+        vault
+            .record_epoch_wipe(1, 193, 2_100.0, 1.05, 30.0, r#"{"state":"epoch1"}"#)
+            .expect("wipe 1");
+        let cp_after_wipe = vault.load_checkpoint().expect("cp after wipe");
+        assert_eq!(cp_after_wipe.exodus_ships_completed, 420);
+        assert!(!cp_after_wipe.exodus_fleet_ignited);
+        let pioneers_after_wipe = vault.list_pioneers(1).expect("pioneers after wipe");
+        assert_eq!(pioneers_after_wipe.len(), 1);
+        assert_eq!(pioneers_after_wipe[0].origin_civ_number, 183);
+        assert_eq!(pioneers_after_wipe[0].contributions_count, 2);
+
+        // Complete fleet ignition and verify preservation across another Epoch Wipe.
+        vault
+            .save_exodus_progress(EXODUS_FLEET_TARGET_SHIPS, true)
+            .expect("ignite fleet");
+        vault
+            .record_epoch_wipe(2, 194, 1_500.0, 0.7, 10.0, r#"{"state":"epoch2"}"#)
+            .expect("wipe 2");
+        let cp_ignited = vault.load_checkpoint().expect("cp ignited");
+        assert_eq!(cp_ignited.exodus_ships_completed, EXODUS_FLEET_TARGET_SHIPS);
+        assert!(cp_ignited.exodus_fleet_ignited);
+
+        // Admin reset archives exodus progress + pioneers, then clears both back to Civ #000.
+        vault
+            .execute_admin_reset(
+                &ResetOptions {
+                    hard: true,
+                    seed_hex: None,
+                    keep_relic: false,
+                    archive_dir: archive_dir.clone(),
+                },
+                None,
+            )
+            .expect("admin reset");
+
+        let archive_text = fs::read_to_string(archive_dir.join("chronicle-season-1.json"))
+            .expect("read archive");
+        let archive_json: serde_json::Value =
+            serde_json::from_str(&archive_text).expect("parse archive");
+        assert_eq!(archive_json["exodus_ships_completed"], 1_000);
+        assert_eq!(archive_json["exodus_fleet_ignited"], true);
+        assert_eq!(archive_json["pioneers"].as_array().unwrap().len(), 1);
+        assert_eq!(archive_json["pioneers"][0]["player_handle"], "copernicus");
+        assert_eq!(archive_json["pioneers"][0]["contributions_count"], 2);
+
+        let cp_reset = vault.load_checkpoint().expect("cp after reset");
+        assert_eq!(cp_reset.season_id, 2);
+        assert_eq!(cp_reset.exodus_ships_completed, 0);
+        assert!(!cp_reset.exodus_fleet_ignited);
+        assert!(vault.list_pioneers(1).expect("s1 pioneers cleared").is_empty());
+        assert!(vault.list_pioneers(2).expect("s2 pioneers empty").is_empty());
+
+        let _ = fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn count_monoliths_by_discovery_excludes_destroyed_and_tracks_excavation() {
+        let vault = HeritageVault::open_in_memory().expect("open vault");
+        let shallow = vault
+            .engrave_monolith(1, 0, "east-basin", 1, "Shallow", "p1", 34.0, 108.0)
+            .expect("engrave shallow");
+        vault
+            .engrave_monolith(1, 0, "east-basin", 2, "Medium", "p2", 34.0, 108.5)
+            .expect("engrave medium");
+        let deep = vault
+            .engrave_monolith(1, 0, "east-basin", 5, "Deep", "p3", 34.0, 109.0)
+            .expect("engrave deep");
+
+        assert_eq!(
+            vault.count_monoliths_by_discovery(1).expect("initial"),
+            (3, 0)
+        );
+
+        // Epoch wipe re-buries deep strata while shallow and medium stay discovered.
+        vault
+            .record_epoch_wipe(1, 1, 1_100.0, 0.5, 10.0, r#"{"state":"ok"}"#)
+            .expect("wipe");
+        assert_eq!(
+            vault.count_monoliths_by_discovery(1).expect("post-wipe"),
+            (2, 1)
+        );
+
+        // Zero-integrity monoliths are excluded from both discovered and unexcavated counts.
+        vault
+            .conn
+            .execute(
+                "UPDATE deep_crust_monoliths SET weathering_integrity = 0.0 WHERE id = ?1",
+                params![shallow.id],
+            )
+            .expect("destroy shallow");
+        assert_eq!(
+            vault
+                .count_monoliths_by_discovery(1)
+                .expect("after destruction"),
+            (1, 1)
+        );
+
+        assert!(vault.excavate_monolith(deep.id).expect("excavate deep"));
+        assert_eq!(
+            vault
+                .count_monoliths_by_discovery(1)
+                .expect("after excavation"),
+            (2, 0)
+        );
     }
 }

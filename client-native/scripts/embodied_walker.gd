@@ -29,6 +29,7 @@ signal telescope_zoom_changed(is_zoomed: bool)
 @export_node_path("Node3D") var mozi_path: NodePath
 @export_node_path("Node3D") var dry_vault_path: NodePath
 @export_node_path("Node3D") var monuments_path: NodePath
+@export_node_path("Node3D") var monolith_field_path: NodePath
 
 @onready var _avatar_visual: Node3D = get_node_or_null("AvatarVisual")
 @onready var _carried_scroll_mesh: MeshInstance3D = get_node_or_null("AvatarVisual/CarriedScrollMesh")
@@ -45,6 +46,7 @@ var _pyramid_node: Node3D = null
 var _mozi_node: Node3D = null
 var _dry_vault_node: Node3D = null
 var _monuments_node: Node3D = null
+var _monolith_field_node: Node3D = null
 
 var _yaw: float = 0.0
 var _pitch: float = 0.0
@@ -82,6 +84,8 @@ func _resolve_world_refs() -> void:
 		_dry_vault_node = get_node_or_null(dry_vault_path) as Node3D
 	if not monuments_path.is_empty():
 		_monuments_node = get_node_or_null(monuments_path) as Node3D
+	if not monolith_field_path.is_empty():
+		_monolith_field_node = get_node_or_null(monolith_field_path) as Node3D
 
 
 func set_controls_locked(locked: bool) -> void:
@@ -292,6 +296,19 @@ func _update_proximity_prompt() -> void:
 				_nearest_prompt = "[E] 干仓与路边皮卷 — 卷起脱水同伴皮卷背负于背"
 			return
 
+	if _monolith_field_node != null:
+		var dist_stele := global_position.distance_to(_monolith_field_node.global_position)
+		if dist_stele < 16.0:
+			_nearest_target = "monolith_field"
+			var unexc := 0
+			if _monolith_field_node.has_method("get_unexcavated_count"):
+				unexc = int(_monolith_field_node.call("get_unexcavated_count"))
+			if unexc > 0:
+				_nearest_prompt = "[E] 远古深层碑林探槽 — 发掘失落石碑 (待掘 %d 座)" % unexc
+			else:
+				_nearest_prompt = "[E] 远古深层碑林探槽 — 检视已发掘铭文"
+			return
+
 	if _monuments_node != null:
 		var dist_mon := global_position.distance_to(_monuments_node.global_position)
 		if dist_mon < 28.0:
@@ -359,15 +376,29 @@ func _perform_proximity_interaction() -> void:
 					else:
 						interaction_feedback.emit("皮卷已在春水湖面舒展吸满水分，脱水同伴正在复生。")
 
+		"monolith_field":
+			var unexc_cnt := 0
+			if _monolith_field_node != null and _monolith_field_node.has_method("get_unexcavated_count"):
+				unexc_cnt = int(_monolith_field_node.call("get_unexcavated_count"))
+			var seq_exc := -1
+			if _sky_rig != null and _sky_rig.has_method("send_excavate_monolith"):
+				seq_exc = int(_sky_rig.call("send_excavate_monolith", 0))
+			if seq_exc >= 0:
+				interaction_feedback.emit("已遣司天考古队下探龟趺碑院，破译深层花岗岩先贤碑拓。")
+			elif unexc_cnt > 0:
+				interaction_feedback.emit("已勘测龟趺金石碑院（深埋待掘 %d 通残碑），执圭联机后可破译全服传承。" % unexc_cnt)
+			else:
+				interaction_feedback.emit("龟趺碑院现存历代石碑均已出土破译，金石铭文昭示前人求索之路。")
+
 		"monuments":
 			if _monuments_node != null:
 				var ignited := bool(_monuments_node.get("exodus_ignited"))
 				if not ignited and _monuments_node.has_method("ignite_exodus_array"):
 					_monuments_node.call("ignite_exodus_array")
-					interaction_feedback.emit("同步轨道 30x30 正方形千舰星阵已点火：一千颗小太阳正在淹没晨曦。")
+					interaction_feedback.emit("同步轨道三十乘三十正方形千舰星阵演练点火：一千颗小太阳淹没晨曦。")
 				elif ignited and _monuments_node.has_method("reset_exodus_array"):
 					_monuments_node.call("reset_exodus_array")
-					interaction_feedback.emit("已重置千舰星阵点火演练，巨型金属单摆仍在晨光巨月下无声摆动。")
+					interaction_feedback.emit("已收敛千舰星阵演练光辉，巨型青铜单摆仍在残月晨光下破空摆动。")
 
 
 func _update_inspected_star() -> void:

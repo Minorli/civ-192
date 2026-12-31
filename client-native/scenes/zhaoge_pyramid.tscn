@@ -1,71 +1,245 @@
-[gd_scene load_steps=14 format=3]
+[gd_scene load_steps=40 format=3]
 
 [ext_resource type="Script" path="res://scripts/zhaoge_pyramid.gd" id="1_pyramid_script"]
+[ext_resource type="Shader" path="res://shaders/shang_bronze_taotie.gdshader" id="2_bronze_shader"]
+[ext_resource type="Shader" path="res://shaders/zhaoge_rammed_earth.gdshader" id="3_earth_shader"]
 
-[sub_resource type="StandardMaterial3D" id="mat_outer_stone"]
-albedo_color = Color(0.29, 0.26, 0.22, 1)
-roughness = 0.94
+[sub_resource type="ShaderMaterial" id="mat_rammed_earth"]
+render_priority = 0
+shader = ExtResource("3_earth_shader")
+shader_parameter/surface_variant = 0
+shader_parameter/block_scale = 0.42
+shader_parameter/strata_intensity = 0.72
+shader_parameter/relief_strength = 1.35
+shader_parameter/use_object_space = false
 
-[sub_resource type="StandardMaterial3D" id="mat_inner_brick"]
-albedo_color = Color(0.18, 0.16, 0.14, 1)
-roughness = 0.88
+[sub_resource type="ShaderMaterial" id="mat_vermilion_lacquer"]
+render_priority = 0
+shader = ExtResource("3_earth_shader")
+shader_parameter/surface_variant = 1
+shader_parameter/block_scale = 0.65
+shader_parameter/relief_strength = 1.15
+shader_parameter/use_object_space = true
 
-[sub_resource type="StandardMaterial3D" id="mat_bronze"]
-albedo_color = Color(0.46, 0.34, 0.2, 1)
-metallic = 0.82
-roughness = 0.38
+[sub_resource type="ShaderMaterial" id="mat_taiji_altar"]
+render_priority = 0
+shader = ExtResource("3_earth_shader")
+shader_parameter/surface_variant = 2
+shader_parameter/altar_radius = 12.0
+shader_parameter/relief_strength = 1.25
+shader_parameter/use_object_space = true
+shader_parameter/emission_color = Color(0.86, 0.56, 0.2, 1)
+shader_parameter/emission_strength = 0.14
 
-[sub_resource type="StandardMaterial3D" id="mat_yinyang"]
-albedo_color = Color(0.36, 0.34, 0.3, 1)
-roughness = 0.72
+[sub_resource type="ShaderMaterial" id="mat_shang_bronze"]
+render_priority = 0
+shader = ExtResource("2_bronze_shader")
+shader_parameter/pattern_scale = 1.65
+shader_parameter/taotie_band_freq = 0.92
+shader_parameter/patina_amount = 0.42
+shader_parameter/gold_inlay_amount = 0.62
+shader_parameter/relief_strength = 1.55
+shader_parameter/use_object_space = true
+shader_parameter/emission_color = Color(0.92, 0.52, 0.16, 1)
+shader_parameter/emission_strength = 0.08
 
 [sub_resource type="StandardMaterial3D" id="mat_skylight_slab"]
-albedo_color = Color(0.22, 0.2, 0.18, 1)
-roughness = 0.9
+albedo_color = Color(0.18, 0.16, 0.14, 1)
+roughness = 0.88
+metallic = 0.12
 
-[sub_resource type="BoxMesh" id="mesh_wall_thick"]
-material = SubResource("mat_outer_stone")
-size = Vector3(36, 16, 3.2)
+[sub_resource type="StandardMaterial3D" id="mat_ember_glow"]
+albedo_color = Color(0.95, 0.36, 0.08, 1)
+roughness = 0.6
+emission_enabled = true
+emission = Color(1, 0.44, 0.12, 1)
+emission_energy_multiplier = 2.8
+
+[sub_resource type="BoxMesh" id="mesh_base_terrace"]
+material = SubResource("mat_rammed_earth")
+size = Vector3(48, 2.2, 48)
+
+[sub_resource type="BoxMesh" id="mesh_stair_step"]
+material = SubResource("mat_rammed_earth")
+size = Vector3(42, 2.3, 42)
 
 [sub_resource type="CylinderMesh" id="mesh_floor_plate"]
-material = SubResource("mat_yinyang")
+material = SubResource("mat_taiji_altar")
 top_radius = 12.0
 bottom_radius = 12.0
 height = 0.3
-radial_segments = 48
+radial_segments = 64
 
-[sub_resource type="CylinderMesh" id="mesh_cauldron"]
-material = SubResource("mat_bronze")
-top_radius = 1.65
-bottom_radius = 1.15
-height = 2.2
-radial_segments = 24
+[sub_resource type="TorusMesh" id="mesh_altar_curb"]
+material = SubResource("mat_shang_bronze")
+inner_radius = 11.75
+outer_radius = 12.25
+rings = 48
+ring_segments = 12
+
+[sub_resource type="BoxMesh" id="mesh_wall_thick"]
+material = SubResource("mat_rammed_earth")
+size = Vector3(36, 16, 3.2)
+
+[sub_resource type="BoxMesh" id="mesh_corner_buttress"]
+material = SubResource("mat_rammed_earth")
+size = Vector3(4.2, 16.8, 4.2)
+
+[sub_resource type="BoxMesh" id="mesh_eave_cornice"]
+material = SubResource("mat_vermilion_lacquer")
+size = Vector3(40.5, 1.15, 2.6)
+
+[sub_resource type="CylinderMesh" id="mesh_palace_pillar"]
+material = SubResource("mat_vermilion_lacquer")
+top_radius = 0.56
+bottom_radius = 0.64
+height = 13.4
+radial_segments = 20
 
 [sub_resource type="BoxMesh" id="mesh_skylight_door"]
 material = SubResource("mat_skylight_slab")
 size = Vector3(4.6, 0.9, 9.2)
 
+[sub_resource type="BoxMesh" id="mesh_skylight_trim"]
+material = SubResource("mat_shang_bronze")
+size = Vector3(4.78, 0.22, 9.38)
+
+[sub_resource type="CylinderMesh" id="mesh_cauldron"]
+material = SubResource("mat_shang_bronze")
+top_radius = 1.62
+bottom_radius = 1.32
+height = 1.68
+radial_segments = 32
+
+[sub_resource type="SphereMesh" id="mesh_cauldron_belly"]
+material = SubResource("mat_shang_bronze")
+radius = 1.56
+height = 1.65
+radial_segments = 32
+rings = 16
+
+[sub_resource type="TorusMesh" id="mesh_cauldron_lip"]
+material = SubResource("mat_shang_bronze")
+inner_radius = 1.48
+outer_radius = 1.84
+rings = 32
+ring_segments = 14
+
+[sub_resource type="CylinderMesh" id="mesh_cauldron_leg"]
+material = SubResource("mat_shang_bronze")
+top_radius = 0.28
+bottom_radius = 0.22
+height = 1.18
+radial_segments = 16
+
+[sub_resource type="TorusMesh" id="mesh_cauldron_ear"]
+material = SubResource("mat_shang_bronze")
+inner_radius = 0.34
+outer_radius = 0.52
+rings = 20
+ring_segments = 10
+
+[sub_resource type="CylinderMesh" id="mesh_ember_bed"]
+material = SubResource("mat_ember_glow")
+top_radius = 1.36
+bottom_radius = 1.15
+height = 0.22
+radial_segments = 24
+
+[sub_resource type="CylinderMesh" id="mesh_brazier_basin"]
+material = SubResource("mat_shang_bronze")
+top_radius = 0.72
+bottom_radius = 0.42
+height = 0.48
+radial_segments = 20
+
+[sub_resource type="CylinderMesh" id="mesh_brazier_leg"]
+material = SubResource("mat_shang_bronze")
+top_radius = 0.08
+bottom_radius = 0.06
+height = 1.05
+radial_segments = 10
+
+[sub_resource type="CylinderMesh" id="mesh_brazier_ember"]
+material = SubResource("mat_ember_glow")
+top_radius = 0.56
+bottom_radius = 0.44
+height = 0.14
+radial_segments = 16
+
 [sub_resource type="BoxMesh" id="mesh_tunnel_arch"]
-material = SubResource("mat_inner_brick")
+material = SubResource("mat_rammed_earth")
 size = Vector3(6.4, 5.2, 14.0)
+
+[sub_resource type="CylinderMesh" id="mesh_arch_pillar"]
+material = SubResource("mat_vermilion_lacquer")
+top_radius = 0.36
+bottom_radius = 0.42
+height = 5.4
+radial_segments = 16
+
+[sub_resource type="BoxMesh" id="mesh_arch_beam"]
+material = SubResource("mat_vermilion_lacquer")
+size = Vector3(7.6, 0.75, 1.35)
+
+[sub_resource type="BoxMesh" id="mesh_que_plinth"]
+material = SubResource("mat_rammed_earth")
+size = Vector3(3.8, 1.3, 3.8)
+
+[sub_resource type="BoxMesh" id="mesh_que_shaft"]
+material = SubResource("mat_vermilion_lacquer")
+size = Vector3(2.35, 7.2, 2.35)
+
+[sub_resource type="BoxMesh" id="mesh_que_side_shaft"]
+material = SubResource("mat_vermilion_lacquer")
+size = Vector3(1.55, 4.6, 1.65)
+
+[sub_resource type="BoxMesh" id="mesh_que_dougong"]
+material = SubResource("mat_shang_bronze")
+size = Vector3(2.95, 0.58, 2.95)
+
+[sub_resource type="CylinderMesh" id="mesh_que_roof"]
+material = SubResource("mat_shang_bronze")
+top_radius = 0.42
+bottom_radius = 3.15
+height = 1.65
+radial_segments = 4
+
+[sub_resource type="CylinderMesh" id="mesh_que_sub_roof"]
+material = SubResource("mat_shang_bronze")
+top_radius = 0.3
+bottom_radius = 2.05
+height = 1.15
+radial_segments = 4
+
+[sub_resource type="CylinderMesh" id="mesh_que_finial"]
+material = SubResource("mat_shang_bronze")
+top_radius = 0.05
+bottom_radius = 0.18
+height = 1.1
+radial_segments = 12
 
 [sub_resource type="BoxShape3D" id="shape_exit_trigger"]
 size = Vector3(4.2, 4.2, 2.0)
 
-[sub_resource type="BoxMesh" id="mesh_stair_step"]
-material = SubResource("mat_outer_stone")
-size = Vector3(42, 4.5, 42)
-
 [node name="ZhaogePyramid" type="Node3D"]
 script = ExtResource("1_pyramid_script")
 
+[node name="BaseTerrace" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.1, 0)
+mesh = SubResource("mesh_base_terrace")
+
 [node name="OuterPlinth" type="MeshInstance3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.25, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.35, 0)
 mesh = SubResource("mesh_stair_step")
 
 [node name="InnerSanctuaryFloor" type="MeshInstance3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4.65, 0)
 mesh = SubResource("mesh_floor_plate")
+
+[node name="AltarCurbRing" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4.82, 0)
+mesh = SubResource("mesh_altar_curb")
 
 [node name="WallNorth" type="MeshInstance3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 10.2, -16.4)
@@ -83,6 +257,54 @@ mesh = SubResource("mesh_wall_thick")
 transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 16.4, 10.2, 0)
 mesh = SubResource("mesh_wall_thick")
 
+[node name="CornerButtressNW" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -17.1, 10.6, -17.1)
+mesh = SubResource("mesh_corner_buttress")
+
+[node name="CornerButtressNE" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 17.1, 10.6, -17.1)
+mesh = SubResource("mesh_corner_buttress")
+
+[node name="CornerButtressSW" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -17.1, 10.6, 17.1)
+mesh = SubResource("mesh_corner_buttress")
+
+[node name="CornerButtressSE" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 17.1, 10.6, 17.1)
+mesh = SubResource("mesh_corner_buttress")
+
+[node name="EaveNorth" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 18.0, -18.2)
+mesh = SubResource("mesh_eave_cornice")
+
+[node name="EaveSouth" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 18.0, 18.2)
+mesh = SubResource("mesh_eave_cornice")
+
+[node name="EaveWest" type="MeshInstance3D" parent="."]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -18.2, 18.0, 0)
+mesh = SubResource("mesh_eave_cornice")
+
+[node name="EaveEast" type="MeshInstance3D" parent="."]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 18.2, 18.0, 0)
+mesh = SubResource("mesh_eave_cornice")
+
+[node name="PalacePillarNW" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -13.6, 11.4, -13.6)
+mesh = SubResource("mesh_palace_pillar")
+
+[node name="PalacePillarNE" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.6, 11.4, -13.6)
+mesh = SubResource("mesh_palace_pillar")
+
+[node name="PalacePillarSW" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -13.6, 11.4, 13.6)
+mesh = SubResource("mesh_palace_pillar")
+
+[node name="PalacePillarSE" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.6, 11.4, 13.6)
+mesh = SubResource("mesh_palace_pillar")
+
 [node name="RoofSkylight" type="Node3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 18.2, 0)
 
@@ -90,15 +312,60 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 18.2, 0)
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.3, 0, 0)
 mesh = SubResource("mesh_skylight_door")
 
+[node name="BronzeTrimWest" type="MeshInstance3D" parent="RoofSkylight/DoorWest"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.36, 0)
+mesh = SubResource("mesh_skylight_trim")
+
 [node name="DoorEast" type="MeshInstance3D" parent="RoofSkylight"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.3, 0, 0)
 mesh = SubResource("mesh_skylight_door")
+
+[node name="BronzeTrimEast" type="MeshInstance3D" parent="RoofSkylight/DoorEast"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.36, 0)
+mesh = SubResource("mesh_skylight_trim")
 
 [node name="BronzeCauldron" type="Node3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 5.9, 0)
 
 [node name="CauldronMesh" type="MeshInstance3D" parent="BronzeCauldron"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.45, 0)
 mesh = SubResource("mesh_cauldron")
+
+[node name="CauldronBelly" type="MeshInstance3D" parent="BronzeCauldron"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.02, 0)
+mesh = SubResource("mesh_cauldron_belly")
+
+[node name="CauldronLip" type="MeshInstance3D" parent="BronzeCauldron"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.28, 0)
+mesh = SubResource("mesh_cauldron_lip")
+
+[node name="CauldronEmberBed" type="MeshInstance3D" parent="BronzeCauldron"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.18, 0)
+mesh = SubResource("mesh_ember_bed")
+
+[node name="CauldronLegNW" type="MeshInstance3D" parent="BronzeCauldron"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.05, -0.52, -1.05)
+mesh = SubResource("mesh_cauldron_leg")
+
+[node name="CauldronLegNE" type="MeshInstance3D" parent="BronzeCauldron"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.05, -0.52, -1.05)
+mesh = SubResource("mesh_cauldron_leg")
+
+[node name="CauldronLegSW" type="MeshInstance3D" parent="BronzeCauldron"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.05, -0.52, 1.05)
+mesh = SubResource("mesh_cauldron_leg")
+
+[node name="CauldronLegSE" type="MeshInstance3D" parent="BronzeCauldron"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.05, -0.52, 1.05)
+mesh = SubResource("mesh_cauldron_leg")
+
+[node name="CauldronEarLeft" type="MeshInstance3D" parent="BronzeCauldron"]
+transform = Transform3D(1, 0, 0, 0, 0, -1, 0, 1, 0, -1.48, 1.56, 0)
+mesh = SubResource("mesh_cauldron_ear")
+
+[node name="CauldronEarRight" type="MeshInstance3D" parent="BronzeCauldron"]
+transform = Transform3D(1, 0, 0, 0, 0, -1, 0, 1, 0, 1.48, 1.56, 0)
+mesh = SubResource("mesh_cauldron_ear")
 
 [node name="CauldronFireLight" type="OmniLight3D" parent="BronzeCauldron"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.8, 0)
@@ -107,11 +374,143 @@ light_energy = 3.2
 omni_range = 24.0
 shadow_enabled = true
 
+[node name="BrazierLeft" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.6, 0, 31.2)
+
+[node name="Basin" type="MeshInstance3D" parent="BrazierLeft"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.15, 0)
+mesh = SubResource("mesh_brazier_basin")
+
+[node name="Embers" type="MeshInstance3D" parent="BrazierLeft"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.38, 0)
+mesh = SubResource("mesh_brazier_ember")
+
+[node name="LegA" type="MeshInstance3D" parent="BrazierLeft"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.52, -0.45)
+mesh = SubResource("mesh_brazier_leg")
+
+[node name="LegB" type="MeshInstance3D" parent="BrazierLeft"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.39, 0.52, 0.23)
+mesh = SubResource("mesh_brazier_leg")
+
+[node name="LegC" type="MeshInstance3D" parent="BrazierLeft"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.39, 0.52, 0.23)
+mesh = SubResource("mesh_brazier_leg")
+
+[node name="BrazierLight" type="OmniLight3D" parent="BrazierLeft"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.85, 0)
+light_color = Color(1, 0.48, 0.16, 1)
+light_energy = 1.9
+omni_range = 12.0
+
+[node name="BrazierRight" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.6, 0, 31.2)
+
+[node name="Basin" type="MeshInstance3D" parent="BrazierRight"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.15, 0)
+mesh = SubResource("mesh_brazier_basin")
+
+[node name="Embers" type="MeshInstance3D" parent="BrazierRight"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.38, 0)
+mesh = SubResource("mesh_brazier_ember")
+
+[node name="LegA" type="MeshInstance3D" parent="BrazierRight"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.52, -0.45)
+mesh = SubResource("mesh_brazier_leg")
+
+[node name="LegB" type="MeshInstance3D" parent="BrazierRight"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.39, 0.52, 0.23)
+mesh = SubResource("mesh_brazier_leg")
+
+[node name="LegC" type="MeshInstance3D" parent="BrazierRight"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.39, 0.52, 0.23)
+mesh = SubResource("mesh_brazier_leg")
+
+[node name="BrazierLight" type="OmniLight3D" parent="BrazierRight"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.85, 0)
+light_color = Color(1, 0.48, 0.16, 1)
+light_energy = 1.9
+omni_range = 12.0
+
+[node name="QueTowerLeft" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.8, 0, 27.6)
+
+[node name="Plinth" type="MeshInstance3D" parent="QueTowerLeft"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.65, 0)
+mesh = SubResource("mesh_que_plinth")
+
+[node name="MainShaft" type="MeshInstance3D" parent="QueTowerLeft"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4.9, 0)
+mesh = SubResource("mesh_que_shaft")
+
+[node name="DougongDeck" type="MeshInstance3D" parent="QueTowerLeft"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 8.75, 0)
+mesh = SubResource("mesh_que_dougong")
+
+[node name="MainRoof" type="MeshInstance3D" parent="QueTowerLeft"]
+transform = Transform3D(0.707107, 0, 0.707107, 0, 1, 0, -0.707107, 0, 0.707107, 0, 9.85, 0)
+mesh = SubResource("mesh_que_roof")
+
+[node name="MainFinial" type="MeshInstance3D" parent="QueTowerLeft"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 11.1, 0)
+mesh = SubResource("mesh_que_finial")
+
+[node name="SubShaft" type="MeshInstance3D" parent="QueTowerLeft"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.0, 3.6, 0)
+mesh = SubResource("mesh_que_side_shaft")
+
+[node name="SubRoof" type="MeshInstance3D" parent="QueTowerLeft"]
+transform = Transform3D(0.707107, 0, 0.707107, 0, 1, 0, -0.707107, 0, 0.707107, -2.0, 6.45, 0)
+mesh = SubResource("mesh_que_sub_roof")
+
+[node name="QueTowerRight" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.8, 0, 27.6)
+
+[node name="Plinth" type="MeshInstance3D" parent="QueTowerRight"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.65, 0)
+mesh = SubResource("mesh_que_plinth")
+
+[node name="MainShaft" type="MeshInstance3D" parent="QueTowerRight"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4.9, 0)
+mesh = SubResource("mesh_que_shaft")
+
+[node name="DougongDeck" type="MeshInstance3D" parent="QueTowerRight"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 8.75, 0)
+mesh = SubResource("mesh_que_dougong")
+
+[node name="MainRoof" type="MeshInstance3D" parent="QueTowerRight"]
+transform = Transform3D(0.707107, 0, 0.707107, 0, 1, 0, -0.707107, 0, 0.707107, 0, 9.85, 0)
+mesh = SubResource("mesh_que_roof")
+
+[node name="MainFinial" type="MeshInstance3D" parent="QueTowerRight"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 11.1, 0)
+mesh = SubResource("mesh_que_finial")
+
+[node name="SubShaft" type="MeshInstance3D" parent="QueTowerRight"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.0, 3.6, 0)
+mesh = SubResource("mesh_que_side_shaft")
+
+[node name="SubRoof" type="MeshInstance3D" parent="QueTowerRight"]
+transform = Transform3D(0.707107, 0, 0.707107, 0, 1, 0, -0.707107, 0, 0.707107, 2.0, 6.45, 0)
+mesh = SubResource("mesh_que_sub_roof")
+
 [node name="ExitTunnel" type="Node3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.6, 22.0)
 
 [node name="TunnelHousing" type="MeshInstance3D" parent="ExitTunnel"]
 mesh = SubResource("mesh_tunnel_arch")
+
+[node name="ExitArchPillarLeft" type="MeshInstance3D" parent="ExitTunnel"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.25, 0.1, 6.75)
+mesh = SubResource("mesh_arch_pillar")
+
+[node name="ExitArchPillarRight" type="MeshInstance3D" parent="ExitTunnel"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.25, 0.1, 6.75)
+mesh = SubResource("mesh_arch_pillar")
+
+[node name="ExitArchBeam" type="MeshInstance3D" parent="ExitTunnel"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.95, 6.75)
+mesh = SubResource("mesh_arch_beam")
 
 [node name="ExitPortal" type="Node3D" parent="ExitTunnel"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.8, 7.1)

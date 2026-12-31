@@ -5,11 +5,14 @@
 //! remain strictly encapsulated inside `ChaosEngine512` in 512-bit precision (`MANTISSA_BITS = 512`).
 //! Clients only ever receive topocentric surface projections (`SkyObservationSnapshot`).
 
+mod ephemeris;
 mod fp512;
 mod integrator;
 mod projection;
 
+pub use ephemeris::normalize_precision_bits;
 pub use fp512::MANTISSA_BITS;
+pub use integrator::{CONFINEMENT_ESCAPE_GUARD_AU, CONFINEMENT_INNER_RADIUS_AU};
 
 use fp512::{Fp512, Vec3};
 use integrator::{
@@ -23,8 +26,8 @@ use projection::{
     step_global_temperature_kelvin,
 };
 use protocol_wire::{
-    AtmosphericSnowPhase, CatastropheKind, EraClassification, PerturbationKind,
-    SkyObservationSnapshot,
+    AtmosphericSnowPhase, CalendarForecastSnapshot, CatastropheKind, EraClassification,
+    PerturbationKind, SkyObservationSnapshot,
 };
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
@@ -698,6 +701,43 @@ impl ChaosEngine512 {
         )
     }
 
+    /// Compiles a Fog-of-Astrophysics finite-precision (`8`, `16`, `32`, or `64`-bit)
+    /// civilizational calendar forecast over the next 30 Trisolaran days strictly from
+    /// surface-observable optical measurements at `site`.
+    ///
+    /// Any star occluded behind a foreground solar disc (or within `1.5 * foreground_angular_diameter`)
+    /// is omitted from the reconstructed civilizational model (`eclipse_blind_spot_risk = true`),
+    /// reproducing Civ #184's calendar failure purely from orbital geometry.
+    pub fn compile_surface_ephemeris_forecast(
+        &self,
+        site: &ObserverSite,
+        precision_bits: u8,
+        prior_forecast: Option<&CalendarForecastSnapshot>,
+    ) -> CalendarForecastSnapshot {
+        let (observation, _diag) = project_sky_observation(
+            &self.state,
+            self.global_temp_kelvin,
+            self.giant_moon_present,
+            self.giant_moon_phase_rad,
+            0,
+            0,
+            self.server_tick,
+            site,
+            EraClassification::ChaoticEra,
+            CatastropheKind::None,
+            AtmosphericSnowPhase::None,
+            1.0,
+            false,
+        );
+        ephemeris::compile_surface_ephemeris_forecast(
+            &observation,
+            self.global_temp_kelvin,
+            precision_bits,
+            prior_forecast,
+            self.state.local_lyapunov_estimate,
+        )
+    }
+
     #[cfg(test)]
     fn planet_pos_fp512(&self) -> &Vec3 {
         &self.state.pos[PLANET_IDX]
@@ -1072,5 +1112,278 @@ mod tests {
         let u2 = ChaosEngine512::from_entropy();
         assert_ne!(u1.seed_fingerprint_hex, u2.seed_fingerprint_hex);
         assert_ne!(u1.planet_pos_fp512(), u2.planet_pos_fp512());
+    }
+
+    #[test]
+    fn projection_initializes_v020_default_telemetry_fields() {
+        let engine = ChaosEngine512::from_seed_hex(TEST_SEED_HEX).expect("seed init");
+        let site = ObserverSite {
+            settlement_id: "east-basin".to_string(),
+            latitude_deg: 34.2,
+            longitude_deg: 108.9,
+        };
+        let (snap, _diag) = engine.project_sky(
+            0,
+            0,
+            &site,
+            EraClassification::StableEra,
+            CatastropheKind::None,
+            AtmosphericSnowPhase::None,
+            1.0,
+            false,
+        );
+        assert_eq!(snap.exodus_ships_completed, 0);
+        assert!(!snap.exodus_fleet_ignited);
+        assert!(snap.calendar_forecast.is_none());
+        assert_eq!(snap.discovered_monolith_count, 0);
+        assert_eq!(snap.unexcavated_monolith_count, 0);
+    }
+
+    #[test]
+    fn ephemeris_forecast_precision_tiers_8_16_32_64_and_curve_length() {
+        assert_eq!(normalize_precision_bits(4), 8);
+        assert_eq!(normalize_precision_bits(8), 8);
+        assert_eq!(normalize_precision_bits(12), 16);
+        assert_eq!(normalize_precision_bits(16), 16);
+        assert_eq!(normalize_precision_bits(24), 32);
+        assert_eq!(normalize_precision_bits(32), 32);
+        assert_eq!(normalize_precision_bits(48), 64);
+        assert_eq!(normalize_precision_bits(64), 64);
+
+        let engine = ChaosEngine512::from_seed_hex(TEST_SEED_HEX).expect("seed init");
+        let site = ObserverSite {
+            settlement_id: "zhaoge-gnomon".to_string(),
+            latitude_deg: 34.2,
+            longitude_deg: 108.9,
+        };
+
+        let f8 = engine.compile_surface_ephemeris_forecast(&site, 8, None);
+        let f16 = engine.compile_surface_ephemeris_forecast(&site, 16, None);
+        let f32 = engine.compile_surface_ephemeris_forecast(&site, 32, None);
+        let f64_ref = engine.compile_surface_ephemeris_forecast(&site, 64, None);
+
+        for (bits, fc) in [(8, &f8), (16, &f16), (32, &f32), (64, &f64_ref)] {
+            assert_eq!(fc.precision_bits, bits);
+            assert!((fc.horizon_days - 30.0).abs() < 1e-6);
+            assert_eq!(fc.predicted_temp_kelvin_curve.len(), 12);
+            assert!(fc.chaos_divergence_index.is_finite());
+            assert!(fc.chaos_divergence_index >= 0.0);
+            assert!(!fc.eclipse_blind_spot_risk);
+            assert_eq!(fc.predicted_era, EraClassification::StableEra);
+            for &t in &fc.predicted_temp_kelvin_curve {
+                assert!(
+                    t.is_finite() && (250.0..=335.0).contains(&t),
+                    "Civ #000 {bits}-bit forecast temperature {t} K left habitable band"
+                );
+            }
+        }
+
+        // 8-bit fixed-point quantization must deviate noticeably more from 64-bit than 32-bit does.
+        let diff_8_vs_64: f32 = f8
+            .predicted_temp_kelvin_curve
+            .iter()
+            .zip(f64_ref.predicted_temp_kelvin_curve.iter())
+            .map(|(a, b)| (a - b).abs())
+            .sum();
+        let diff_32_vs_64: f32 = f32
+            .predicted_temp_kelvin_curve
+            .iter()
+            .zip(f64_ref.predicted_temp_kelvin_curve.iter())
+            .map(|(a, b)| (a - b).abs())
+            .sum();
+        assert!(
+            diff_8_vs_64 > diff_32_vs_64,
+            "8-bit forecast drift ({diff_8_vs_64}) must exceed 32-bit drift ({diff_32_vs_64})"
+        );
+    }
+
+    #[test]
+    fn ephemeris_forecast_civ184_eclipse_blind_spot_omits_hidden_star() {
+        let mut engine = ChaosEngine512::from_seed_hex(TEST_SEED_HEX).expect("seed init");
+        engine.state.pos[PLANET_IDX] = Vec3::zero();
+        engine.state.vel[PLANET_IDX] = Vec3::zero();
+        engine.state.spin_angle_rad = Fp512::zero();
+        engine.global_temp_kelvin = 290.0;
+
+        let site = ObserverSite {
+            settlement_id: "xianyang-qin1".to_string(),
+            latitude_deg: 0.0,
+            longitude_deg: 0.0,
+        };
+
+        // Place Star 0 at 0.65 AU along +X, Star 1 directly behind it at 0.78 AU (exact eclipse),
+        // and Star 2 far away as a Flying Star at 4.2 AU along +Y.
+        engine.state.pos[0] = Vec3::new(Fp512::from_f64(0.65), Fp512::zero(), Fp512::zero());
+        engine.state.pos[1] = Vec3::new(Fp512::from_f64(0.78), Fp512::zero(), Fp512::zero());
+        engine.state.pos[2] = Vec3::new(Fp512::zero(), Fp512::from_f64(4.20), Fp512::zero());
+        engine.state.vel[0] = Vec3::new(Fp512::zero(), Fp512::from_f64(7.6), Fp512::zero());
+        engine.state.vel[1] = Vec3::new(Fp512::zero(), Fp512::from_f64(6.9), Fp512::zero());
+        engine.state.vel[2] = Vec3::new(Fp512::from_f64(-2.5), Fp512::zero(), Fp512::zero());
+
+        let fc_eclipsed = engine.compile_surface_ephemeris_forecast(&site, 16, None);
+        assert!(
+            fc_eclipsed.eclipse_blind_spot_risk,
+            "exact eclipse must trigger Civ #184 blind spot risk"
+        );
+        assert_eq!(fc_eclipsed.predicted_era, EraClassification::ChaoticEra);
+
+        // Near-collinear blind spot: offset Star 1 by 1.0 * foreground_ang_diam (~0.015 rad),
+        // outside the exact eclipse disc (0.5 * ang_diam) yet inside 1.5 * ang_diam glare zone.
+        let near_offset_y = 0.78 * 0.014;
+        engine.state.pos[1] = Vec3::new(
+            Fp512::from_f64((0.78_f64 * 0.78 - near_offset_y * near_offset_y).sqrt()),
+            Fp512::from_f64(near_offset_y),
+            Fp512::zero(),
+        );
+        let fc_near_collinear = engine.compile_surface_ephemeris_forecast(&site, 16, None);
+        assert!(
+            fc_near_collinear.eclipse_blind_spot_risk,
+            "near-collinear star within 1.5 * foreground angular diameter must trigger blind spot"
+        );
+
+        // Now move Star 1 cleanly out of the blind spot (10 deg off-axis at the exact same 0.78 AU).
+        let clear_angle = 10.0_f64.to_radians();
+        engine.state.pos[1] = Vec3::new(
+            Fp512::from_f64(0.78 * clear_angle.cos()),
+            Fp512::from_f64(0.78 * clear_angle.sin()),
+            Fp512::zero(),
+        );
+        let fc_clear = engine.compile_surface_ephemeris_forecast(&site, 16, None);
+        assert!(
+            !fc_clear.eclipse_blind_spot_risk,
+            "well-separated star must not trigger eclipse blind spot"
+        );
+
+        // Because the occluded forecast omitted Star 1's radiative flux & gravity, the clear
+        // 3-star forecast must predict a substantially hotter terminal temperature!
+        let eclipsed_end_t = *fc_eclipsed.predicted_temp_kelvin_curve.last().expect("12 pts");
+        let clear_end_t = *fc_clear.predicted_temp_kelvin_curve.last().expect("12 pts");
+        assert!(
+            clear_end_t > eclipsed_end_t + 10.0,
+            "omitting hidden star should predict cooler sky ({eclipsed_end_t} K) than clear 2-sun sky ({clear_end_t} K)"
+        );
+    }
+
+    #[test]
+    fn ephemeris_forecast_chaos_divergence_index_and_lyapunov_proof() {
+        let mut engine = ChaosEngine512::from_seed_hex(TEST_SEED_HEX).expect("seed init");
+        // Integrate through 0.5 years of chaotic 4-body motion so Benettin FTLE > 0.
+        for _ in 0..5 {
+            engine.step_years(0.1).expect("integrate chaotic arc");
+        }
+        let site = ObserverSite {
+            settlement_id: "civ192-pendulum".to_string(),
+            latitude_deg: 28.0,
+            longitude_deg: 115.0,
+        };
+
+        // Construct a prior forecast from 15 days ago that predicted 288 K while current sky
+        // deviated by 67.5 K (normalized empirical divergence = 67.5 / 45.0 = 1.5).
+        let actual_site_t = engine.global_temp_kelvin
+            * (0.88 + 0.12 * 28.0_f64.to_radians().cos()).powf(0.25);
+        let stale_prior = CalendarForecastSnapshot {
+            precision_bits: 16,
+            horizon_days: 30.0,
+            predicted_era: EraClassification::StableEra,
+            predicted_temp_kelvin_curve: vec![(actual_site_t - 67.5) as f32; 12],
+            eclipse_blind_spot_risk: false,
+            chaos_divergence_index: 0.0,
+            generated_sim_time_years: engine.sim_time_years() - 15.0 / 365.25,
+        };
+
+        // 16-bit forecast sees ONLY empirical divergence (~1.5), not the Lyapunov proof term.
+        let fc16_with_prior =
+            engine.compile_surface_ephemeris_forecast(&site, 16, Some(&stale_prior));
+        assert!(
+            (fc16_with_prior.chaos_divergence_index - 1.5).abs() < 0.05,
+            "expected ~1.5 empirical divergence, got {}",
+            fc16_with_prior.chaos_divergence_index
+        );
+
+        let fc16_no_prior = engine.compile_surface_ephemeris_forecast(&site, 16, None);
+        assert_eq!(fc16_no_prior.chaos_divergence_index, 0.0);
+
+        // 64-bit supercomputer forecast across chaotic encounters registers Lyapunov amplification
+        // >= 1.0 even without a stale prior forecast, proving three-body chaos (lambda > 0).
+        let fc64 = engine.compile_surface_ephemeris_forecast(&site, 64, None);
+        assert!(
+            fc64.chaos_divergence_index >= 1.0,
+            "expected 64-bit chaotic forecast divergence >= 1.0 (lambda = {}), got {}",
+            engine.state.local_lyapunov_estimate,
+            fc64.chaos_divergence_index
+        );
+    }
+
+    #[test]
+    fn long_horizon_confinement_guard_turns_back_hyperbolic_excursion_and_conserves_invariants() {
+        let mut engine = ChaosEngine512::from_seed_hex(TEST_SEED_HEX).expect("seed init");
+        engine.set_yarkovsky_enabled(false);
+
+        // Launch the planet outward past 12 AU at strong hyperbolic escape speed (8.0 AU/yr,
+        // far above Newtonian escape speed ~4.4 AU/yr at 12 AU) so without the confinement guard
+        // it would flee past 28+ AU and eventually 100 AU Eternal Night forever.
+        engine.state.pos[PLANET_IDX] =
+            Vec3::new(Fp512::from_f64(12.0), Fp512::from_f64(1.0), Fp512::zero());
+        engine.state.vel[PLANET_IDX] =
+            Vec3::new(Fp512::from_f64(8.0), Fp512::from_f64(1.5), Fp512::zero());
+        recenter_barycenter(&mut engine.state);
+        engine.state.has_b_prev = false;
+
+        let e0 = total_mechanical_energy(engine.state_ref());
+        let p0 = total_linear_momentum(engine.state_ref());
+        let l0 = total_angular_momentum(engine.state_ref());
+        let l0_norm = l0.norm();
+
+        let mut max_planet_r = 0.0f64;
+        let mut turned_back_inside_14 = false;
+        let mut reached_outer_zone = false;
+
+        for _ in 0..25 {
+            engine.step_years(0.1).expect("integrate confined excursion");
+            let r = engine.planet_pos_fp512().norm().to_f64();
+            max_planet_r = max_planet_r.max(r);
+            if r > CONFINEMENT_INNER_RADIUS_AU {
+                reached_outer_zone = true;
+            }
+            if reached_outer_zone && r < CONFINEMENT_INNER_RADIUS_AU {
+                turned_back_inside_14 = true;
+            }
+        }
+
+        assert!(
+            reached_outer_zone,
+            "hyperbolic planet should cross 14 AU boundary, max_r = {max_planet_r}"
+        );
+        assert!(
+            max_planet_r < 21.0,
+            "smooth confinement guard must curb hyperbolic ejection near 18 AU, got max_r = {max_planet_r}"
+        );
+        assert!(
+            turned_back_inside_14,
+            "hyperbolic planet must smoothly curve back inside 14 AU toward the triple-star arena"
+        );
+
+        // Verify exact 512-bit conservation of Energy, Linear Momentum, and Angular Momentum
+        // across the C^3 boundary transition!
+        let e1 = total_mechanical_energy(engine.state_ref());
+        let p1 = total_linear_momentum(engine.state_ref());
+        let l1 = total_angular_momentum(engine.state_ref());
+
+        let rel_energy_err = (&(&e1 - &e0).abs() / &e0.abs()).to_f64();
+        let lin_mom_drift = p1.sub(&p0).norm().to_f64();
+        let rel_ang_mom_err = (&l1.sub(&l0).norm() / &l0_norm).to_f64();
+
+        assert!(
+            rel_energy_err < 1e-18,
+            "confinement energy drift {rel_energy_err:e} exceeded 1e-18"
+        );
+        assert!(
+            lin_mom_drift < 1e-22,
+            "confinement linear momentum drift {lin_mom_drift:e} exceeded 1e-22"
+        );
+        assert!(
+            rel_ang_mom_err < 1e-18,
+            "confinement angular momentum drift {rel_ang_mom_err:e} exceeded 1e-18"
+        );
     }
 }

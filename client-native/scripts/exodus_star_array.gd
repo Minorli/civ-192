@@ -34,6 +34,8 @@ var _pendulum_time: float = 0.0
 var _prev_angle: float = 0.0
 var _ignition_progress: float = 0.0
 var _ignition_complete_emitted: bool = false
+var _ships_completed: int = 0
+var _server_sync_active: bool = false
 var _fleet_mat: StandardMaterial3D
 
 
@@ -47,12 +49,38 @@ func set_giant_moon_present(present: bool) -> void:
 		_giant_moon_prop.visible = present
 
 
+func set_fleet_progress(ships_completed: int, fleet_ignited: bool) -> void:
+	_server_sync_active = true
+	var clamped_ships := clampi(ships_completed, 0, TOTAL_SHIP_COUNT)
+	if clamped_ships != _ships_completed:
+		_ships_completed = clamped_ships
+		if _fleet_multimesh_node != null and _fleet_multimesh_node.multimesh != null:
+			_fleet_multimesh_node.multimesh.visible_instance_count = _ships_completed
+		_apply_ignition_state(_ignition_progress)
+
+	if fleet_ignited and not exodus_ignited:
+		ignite_exodus_array()
+	elif not fleet_ignited and exodus_ignited:
+		exodus_ignited = false
+		_ignition_progress = 0.0
+		_ignition_complete_emitted = false
+		_apply_ignition_state(0.0)
+
+
+func get_ships_completed() -> int:
+	return _ships_completed
+
+
 func ignite_exodus_array() -> void:
 	if exodus_ignited:
 		return
 	exodus_ignited = true
 	_ignition_progress = 0.0
 	_ignition_complete_emitted = false
+	if _ships_completed <= 0 and not _server_sync_active:
+		_ships_completed = TOTAL_SHIP_COUNT
+	if _fleet_multimesh_node != null and _fleet_multimesh_node.multimesh != null:
+		_fleet_multimesh_node.multimesh.visible_instance_count = TOTAL_SHIP_COUNT if _ships_completed == 0 else _ships_completed
 	exodus_ignition_started.emit()
 
 
@@ -71,6 +99,7 @@ func _build_exodus_fleet_multimesh() -> void:
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
 	mm.instance_count = TOTAL_SHIP_COUNT
+	mm.visible_instance_count = _ships_completed
 
 	var ship_mesh := SphereMesh.new()
 	ship_mesh.radius = 1.15
@@ -143,11 +172,15 @@ func _process(delta: float) -> void:
 
 func _apply_ignition_state(t: float) -> void:
 	if _fleet_multimesh_node != null:
-		_fleet_multimesh_node.visible = t > 0.001
+		_fleet_multimesh_node.visible = (_ships_completed > 0) or (t > 0.001) or exodus_ignited
+		if _fleet_multimesh_node.multimesh != null:
+			var target_vis := TOTAL_SHIP_COUNT if (exodus_ignited and _ships_completed == 0) else _ships_completed
+			_fleet_multimesh_node.multimesh.visible_instance_count = clampi(target_vis, 0, TOTAL_SHIP_COUNT)
 	if _fleet_mat != null:
 		# Simultaneous ignition into 1,000 miniature suns overwhelming dawn.
 		var eased := t * t * (3.0 - 2.0 * t)
-		_fleet_mat.emission_energy_multiplier = eased * 18.0
+		var base_glint := 0.35 if _ships_completed > 0 else 0.0
+		_fleet_mat.emission_energy_multiplier = maxf(eased * 18.0, base_glint)
 	if _fleet_flash_light != null:
 		_fleet_flash_light.visible = t > 0.02
 		_fleet_flash_light.light_energy = t * 4.5

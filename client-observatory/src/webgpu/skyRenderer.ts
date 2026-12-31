@@ -13,7 +13,7 @@ export interface RendererStatus {
   reason: string;
 }
 
-const UNIFORM_FLOAT_COUNT = 52; // 208 bytes, 16-byte aligned.
+const UNIFORM_FLOAT_COUNT = 56; // 224 bytes, 16-byte aligned (includes exodus_state vec4).
 
 function snowPhaseIndex(phase: AtmosphericSnowPhase): number {
   switch (phase) {
@@ -240,10 +240,16 @@ export class CelestialSkyRenderer {
     d[14] = mDir[2];
     d[15] = Math.log10(Math.max(1, snapshot.time_compression_factor));
 
-    // stars[3] (offset 16, stride 12 floats = 48 bytes)
+    // exodus_state (offset 16)
+    d[16] = Math.max(0, Math.min(1000, snapshot.exodus_ships_completed));
+    d[17] = snapshot.exodus_fleet_ignited ? 1 : 0;
+    d[18] = 0;
+    d[19] = 0;
+
+    // stars[3] (offset 20, stride 12 floats = 48 bytes)
     for (let i = 0; i < 3; i++) {
       const s = snapshot.stars[i];
-      const base = 16 + i * 12;
+      const base = 20 + i * 12;
       d[base + 0] = s.azimuth_rad;
       d[base + 1] = s.elevation_rad;
       d[base + 2] = s.angular_diameter_rad;

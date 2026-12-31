@@ -12,11 +12,14 @@ export interface ApiStatusResponse {
   watchers_online: number;
   settlements_alive: number;
   sim_time_years: number;
+  exodus_ships_completed: number;
+  exodus_fleet_ignited: boolean;
   raw: Record<string, unknown>;
 }
 
 export interface MonolithRecord {
   id: string;
+  numeric_id: number;
   civ_number: number;
   civ_label: string;
   stratum_tier: number;
@@ -26,7 +29,18 @@ export interface MonolithRecord {
   coords_lat_deg: number;
   coords_lon_deg: number;
   weathering: number;
+  discovered_in_current_epoch: boolean;
+  is_cross_season_relic: boolean;
   created_at: string;
+}
+
+export interface PioneerRecord {
+  player_handle: string;
+  title: string;
+  civ_number: number;
+  civ_label: string;
+  milestone: string;
+  recorded_at: string;
 }
 
 export interface ChronicleEntry {
@@ -44,6 +58,7 @@ export interface ApiChronicleResponse {
   season_id: number;
   chronicles: ChronicleEntry[];
   monoliths: MonolithRecord[];
+  pioneers: PioneerRecord[];
   archived_seasons: number;
 }
 
@@ -94,6 +109,14 @@ export async function fetchServerStatus(): Promise<ApiStatusResponse | null> {
       watchers_online: num(raw.watchers_online, num(raw.connected_clients, 0)),
       settlements_alive: num(raw.settlements_alive, num(raw.active_settlements, 3)),
       sim_time_years: num(raw.sim_time_years, num(sky.sim_time_years, 0)),
+      exodus_ships_completed: num(
+        raw.exodus_ships_completed,
+        num(sky.exodus_ships_completed, 0),
+      ),
+      exodus_fleet_ignited: bool(
+        raw.exodus_fleet_ignited,
+        bool(sky.exodus_fleet_ignited, false),
+      ),
       raw,
     };
   } catch {
@@ -142,9 +165,17 @@ export async function fetchServerChronicle(): Promise<ApiChronicleResponse | nul
       .map((item) => asObj(item))
       .filter((item): item is Record<string, unknown> => item !== null)
       .map((m, idx) => {
-        const civNum = num(m.civ_number, 0);
+        const civNum = num(m.civ_number, num(m.origin_civ_number, 0));
+        const parsedId =
+          typeof m.monolith_id === 'number' && Number.isFinite(m.monolith_id)
+            ? m.monolith_id
+            : typeof m.id === 'number' && Number.isFinite(m.id)
+              ? m.id
+              : Number.parseInt(str(m.id, ''), 10);
+        const numericId = Number.isFinite(parsedId) ? parsedId : idx + 1;
         return {
-          id: str(m.id, str(m.monolith_id, `M-${idx + 1}`)),
+          id: str(m.id, String(numericId)),
+          numeric_id: numericId,
           civ_number: civNum,
           civ_label: str(m.civ_label, `Civ #${String(civNum).padStart(3, '0')}`),
           stratum_tier: num(m.stratum_tier, 1),
@@ -154,9 +185,45 @@ export async function fetchServerChronicle(): Promise<ApiChronicleResponse | nul
           coords_lat_deg: num(m.coords_lat_deg, 0),
           coords_lon_deg: num(m.coords_lon_deg, 0),
           weathering: num(m.weathering, 0),
+          discovered_in_current_epoch: bool(m.discovered_in_current_epoch, true),
+          is_cross_season_relic: bool(m.is_cross_season_relic, false),
           created_at: str(m.created_at, ''),
         };
       });
+
+    const rawPioneers = Array.isArray(raw.pioneers)
+      ? raw.pioneers
+      : Array.isArray(raw.hall_of_fame)
+        ? raw.hall_of_fame
+        : [];
+    const pioneers: PioneerRecord[] = rawPioneers
+      .map((item) => {
+        if (typeof item === 'string') {
+          return {
+            player_handle: item,
+            title: 'PIONEER',
+            civ_number: 0,
+            civ_label: 'Civ #000',
+            milestone: 'Recorded in planetary chronicle',
+            recorded_at: '',
+          };
+        }
+        const p = asObj(item);
+        if (!p) return null;
+        const civNum = num(p.civ_number, num(p.first_civ_number, 0));
+        return {
+          player_handle: str(p.player_handle, str(p.handle, str(p.name, 'Anonymous'))),
+          title: str(p.honor_title, str(p.title, str(p.role, 'PIONEER'))),
+          civ_number: civNum,
+          civ_label: str(p.civ_label, `Civ #${String(civNum).padStart(3, '0')}`),
+          milestone: str(
+            p.milestone,
+            str(p.contribution, str(p.achievement, str(p.event_code, 'Historic Discovery'))),
+          ),
+          recorded_at: str(p.recorded_at_utc, str(p.recorded_at, str(p.created_at, ''))),
+        };
+      })
+      .filter((item): item is PioneerRecord => item !== null);
 
     const archived = Array.isArray(raw.archived_seasons)
       ? raw.archived_seasons.length
@@ -166,6 +233,7 @@ export async function fetchServerChronicle(): Promise<ApiChronicleResponse | nul
       season_id: num(raw.season_id, 1),
       chronicles,
       monoliths,
+      pioneers,
       archived_seasons: archived,
     };
   } catch {

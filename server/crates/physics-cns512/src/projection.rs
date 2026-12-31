@@ -26,23 +26,23 @@ pub const STATIONARY_OMEN_OMEGA_T_RAD_S: f64 = 2.0e-8;
 pub const STATIONARY_OMEN_MIN_APPROACH_M_S: f64 = 500.0;
 
 /// Stefan-Boltzmann constant (W m^-2 K^-4).
-const STEFAN_BOLTZMANN: f64 = 5.670_374_419e-8;
+pub(crate) const STEFAN_BOLTZMANN: f64 = 5.670_374_419e-8;
 
 /// Cosmic microwave background deep-space radiative floor (K).
-const DEEP_SPACE_BG_TEMP_K: f64 = 2.725;
+pub(crate) const DEEP_SPACE_BG_TEMP_K: f64 = 2.725;
 
 /// Effective infrared emissivity calibrated so 1361 W/m^2 at albedo 0.30 yields ~288.15 K.
-const EFFECTIVE_IR_EMISSIVITY: f64 = 0.612;
+pub(crate) const EFFECTIVE_IR_EMISSIVITY: f64 = 0.612;
 
 /// Planetary surface thermal heat capacity per unit area (J m^-2 K^-1).
 /// Gives ~18-day thermal inertia timescale for the global ocean-crust reservoir.
-const PLANETARY_HEAT_CAPACITY_J_M2_K: f64 = 1.8e8;
+pub(crate) const PLANETARY_HEAT_CAPACITY_J_M2_K: f64 = 1.8e8;
 
 /// Standard planetary surface gravity magnitude (m/s^2).
 const PLANET_SURFACE_GRAVITY_M_S2: f64 = 9.81;
 
 /// Solar constant at 1 AU for L = 1 L_sun (W/m^2).
-const SOLAR_CONSTANT_1AU_WM2: f64 =
+pub(crate) const SOLAR_CONSTANT_1AU_WM2: f64 =
     SOLAR_LUMINOSITY_WATTS_F64 / (4.0 * std::f64::consts::PI * AU_METERS_F64 * AU_METERS_F64);
 
 /// Standard gravitational parameter G * M_sun (m^3 / s^2).
@@ -368,6 +368,11 @@ pub fn project_sky_observation(
         giant_moon_elevation_rad,
         time_compression_factor,
         exit_portal_active,
+        exodus_ships_completed: 0,
+        exodus_fleet_ignited: false,
+        calendar_forecast: None,
+        discovered_monolith_count: 0,
+        unexcavated_monolith_count: 0,
     };
 
     let diagnostics = SurfacePhysicsDiagnostics {

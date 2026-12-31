@@ -13,6 +13,7 @@ struct SkyUniforms {
   env_state: vec4<f32>,            // x: flux_wm2, y: snow_phase(0..3), z: era(0/1), w: catastrophe_id(0..6)
   moon_exit: vec4<f32>,            // x: moon_present, y: moon_az, z: moon_el, w: exit_active
   moon_dir: vec4<f32>,             // xyz: moon unit dir, w: time_compression_log
+  exodus_state: vec4<f32>,         // x: ships_completed (0..1000), y: fleet_ignited (0/1), zw: reserved
   stars: array<StarUniform, 3>,
 };
 
@@ -132,6 +133,110 @@ fn render_snow_layer(uv: vec2<f32>, time: f32, phase: f32) -> vec3<f32> {
       }
     }
   }
+  return acc;
+}
+
+fn render_exodus_array(
+  p: vec2<f32>,
+  dome_radius: f32,
+  time: f32,
+  ships_completed: f32,
+  ignited: f32,
+) -> vec3<f32> {
+  if (ships_completed < 0.5) {
+    return vec3<f32>(0.0);
+  }
+  let center = vec2<f32>(0.0, 0.24 * dome_radius);
+  let dp = p - center;
+  let hw = 0.21 * dome_radius;
+  let cell_sz = (hw * 2.0) / 30.0;
+  let escort_off = hw + cell_sz * 1.45;
+  let escort_half = hw * 0.86;
+  let escort_step = (escort_half * 2.0) / 25.0;
+  var acc = vec3<f32>(0.0);
+
+  // Subtle brass square formation scaffold outline
+  let box_d = max(abs(dp.x), abs(dp.y));
+  let frame_line = smoothstep(0.0028, 0.0007, abs(box_d - (hw + cell_sz * 0.48)));
+  let scaffold_tint = mix(vec3<f32>(0.55, 0.42, 0.24), vec3<f32>(1.0, 0.88, 0.62), ignited);
+  acc += scaffold_tint * frame_line * select(0.28, 0.42, ignited > 0.5);
+
+  // Broad golden-white radiance flooding the dawn sky dome when ignited
+  if (ignited > 0.5) {
+    let pulse = 0.94 + 0.06 * sin(time * 2.4);
+    let box_dist = length(max(abs(dp) - vec2<f32>(hw, hw), vec2<f32>(0.0)));
+    let bloom_inner = exp(-box_dist / (0.14 * dome_radius)) * 0.52;
+    let bloom_sky = exp(-length(dp) / (0.85 * dome_radius)) * 0.44;
+    acc += vec3<f32>(1.0, 0.90, 0.68) * (bloom_inner + bloom_sky) * pulse;
+  }
+
+  // Inner 30 x 30 square matrix (900 starships, O(1) cell lookup)
+  if (abs(dp.x) <= hw + cell_sz * 0.5 && abs(dp.y) <= hw + cell_sz * 0.5) {
+    let col = i32(clamp(floor((dp.x + hw) / cell_sz), 0.0, 29.0));
+    let row = i32(clamp(floor((hw - dp.y) / cell_sz), 0.0, 29.0));
+    let slot = f32(row * 30 + col);
+    if (slot < ships_completed) {
+      let cc = vec2<f32>(
+        -hw + (f32(col) + 0.5) * cell_sz,
+        hw - (f32(row) + 0.5) * cell_sz,
+      );
+      let d = length(dp - cc) / cell_sz;
+      let is_frontier = slot >= ships_completed - 24.0 && ignited < 0.5;
+      let twinkle = select(
+        0.90 + 0.10 * sin(time * 4.5 + slot * 0.73),
+        0.55 + 0.45 * sin(time * 6.0 + slot * 0.37),
+        is_frontier,
+      );
+      if (ignited > 0.5) {
+        let core = exp(-d * 3.8) * 1.45;
+        let spark = exp(-d * 10.5) * 0.85;
+        acc += (vec3<f32>(1.0, 0.96, 0.84) * core + vec3<f32>(1.0, 1.0, 0.96) * spark) * twinkle;
+      } else {
+        let beacon = smoothstep(0.36, 0.06, d) * twinkle;
+        let tint = mix(vec3<f32>(0.77, 0.60, 0.36), vec3<f32>(0.98, 0.84, 0.52), select(0.0, 0.8, is_frontier));
+        acc += tint * beacon * 0.88;
+      }
+    }
+  }
+
+  // Outer 100 perimeter escort starships (25 per edge, slots 900..999)
+  let top_d = abs(dp.y - escort_off);
+  let bot_d = abs(dp.y + escort_off);
+  let right_d = abs(dp.x - escort_off);
+  let left_d = abs(dp.x + escort_off);
+  var e_slot = -1.0;
+  var e_dist = 999.0;
+
+  if (top_d < cell_sz * 0.9 && abs(dp.x) <= escort_half) {
+    let idx = clamp(floor((dp.x + escort_half) / escort_step), 0.0, 24.0);
+    let ec = vec2<f32>(-escort_half + (idx + 0.5) * escort_step, escort_off);
+    e_slot = 900.0 + idx;
+    e_dist = length(dp - ec) / cell_sz;
+  } else if (right_d < cell_sz * 0.9 && abs(dp.y) <= escort_half) {
+    let idx = clamp(floor((escort_half - dp.y) / escort_step), 0.0, 24.0);
+    let ec = vec2<f32>(escort_off, escort_half - (idx + 0.5) * escort_step);
+    e_slot = 925.0 + idx;
+    e_dist = length(dp - ec) / cell_sz;
+  } else if (bot_d < cell_sz * 0.9 && abs(dp.x) <= escort_half) {
+    let idx = clamp(floor((escort_half - dp.x) / escort_step), 0.0, 24.0);
+    let ec = vec2<f32>(escort_half - (idx + 0.5) * escort_step, -escort_off);
+    e_slot = 950.0 + idx;
+    e_dist = length(dp - ec) / cell_sz;
+  } else if (left_d < cell_sz * 0.9 && abs(dp.y) <= escort_half) {
+    let idx = clamp(floor((dp.y + escort_half) / escort_step), 0.0, 24.0);
+    let ec = vec2<f32>(-escort_off, -escort_half + (idx + 0.5) * escort_step);
+    e_slot = 975.0 + idx;
+    e_dist = length(dp - ec) / cell_sz;
+  }
+
+  if (e_slot >= 0.0 && e_slot < ships_completed) {
+    if (ignited > 0.5) {
+      acc += vec3<f32>(1.0, 0.95, 0.82) * exp(-e_dist * 4.0) * 1.4;
+    } else {
+      acc += vec3<f32>(0.85, 0.68, 0.42) * smoothstep(0.36, 0.06, e_dist) * 0.85;
+    }
+  }
+
   return acc;
 }
 
@@ -305,6 +410,16 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         }
       }
     }
+
+    // 30 x 30 (+ 100 escort) synchronous-orbit Exodus star array near upper zenith
+    let ships_completed = u.exodus_state.x;
+    let fleet_ignited = u.exodus_state.y;
+    if (ships_completed > 0.5 && fleet_ignited > 0.5) {
+      // Dawn radiance washing the horizon when 1,000 miniature suns ignite
+      let dawn_mix = (0.28 + 0.24 * (1.0 - clamped_r)) * (0.94 + 0.06 * sin(time * 2.1));
+      color = mix(color, vec3<f32>(0.96, 0.84, 0.58), dawn_mix);
+    }
+    color += render_exodus_array(p, dome_radius, time, ships_completed, fleet_ignited);
 
     // 3-stage freezing snow overlay
     color += render_snow_layer(in.uv, time, snow_phase);

@@ -1,19 +1,42 @@
-[gd_scene load_steps=12 format=3]
+[gd_scene load_steps=26 format=3]
 
 [ext_resource type="Script" path="res://scripts/mozi_machine.gd" id="1_mozi_script"]
+[ext_resource type="Shader" path="res://shaders/shang_bronze_taotie.gdshader" id="2_bronze_shader"]
+[ext_resource type="Shader" path="res://shaders/zhaoge_rammed_earth.gdshader" id="3_earth_shader"]
 
-[sub_resource type="StandardMaterial3D" id="mat_aged_bronze"]
-albedo_color = Color(0.52, 0.37, 0.19, 1)
-metallic = 0.88
-roughness = 0.32
+[sub_resource type="ShaderMaterial" id="mat_aged_bronze"]
+render_priority = 0
+shader = ExtResource("2_bronze_shader")
+shader_parameter/pattern_scale = 2.1
+shader_parameter/taotie_band_freq = 1.05
+shader_parameter/patina_amount = 0.36
+shader_parameter/gold_inlay_amount = 0.62
+shader_parameter/relief_strength = 1.5
+shader_parameter/use_object_space = true
 
-[sub_resource type="StandardMaterial3D" id="mat_inner_gilded"]
-albedo_color = Color(0.76, 0.58, 0.24, 1)
-metallic = 0.92
-roughness = 0.24
-emission_enabled = true
-emission = Color(0.35, 0.24, 0.08, 1)
-emission_energy_multiplier = 0.6
+[sub_resource type="ShaderMaterial" id="mat_inner_gilded"]
+render_priority = 0
+shader = ExtResource("2_bronze_shader")
+shader_parameter/pattern_scale = 2.8
+shader_parameter/taotie_band_freq = 1.15
+shader_parameter/patina_amount = 0.12
+shader_parameter/gold_inlay_amount = 0.92
+shader_parameter/relief_strength = 1.25
+shader_parameter/use_object_space = true
+shader_parameter/bronze_albedo = Color(0.56, 0.41, 0.18, 1)
+shader_parameter/emission_color = Color(0.95, 0.68, 0.24, 1)
+shader_parameter/emission_strength = 0.58
+
+[sub_resource type="ShaderMaterial" id="mat_stone_plinth"]
+render_priority = 0
+shader = ExtResource("3_earth_shader")
+shader_parameter/surface_variant = 0
+shader_parameter/block_scale = 0.72
+shader_parameter/strata_intensity = 0.45
+shader_parameter/relief_strength = 1.1
+shader_parameter/use_object_space = true
+shader_parameter/earth_ochre = Color(0.24, 0.22, 0.2, 1)
+shader_parameter/earth_slate = Color(0.11, 0.11, 0.12, 1)
 
 [sub_resource type="StandardMaterial3D" id="mat_crystal_lens"]
 albedo_color = Color(0.78, 0.92, 0.98, 0.65)
@@ -21,37 +44,109 @@ transparency = 1
 roughness = 0.04
 metallic = 0.1
 
-[sub_resource type="StandardMaterial3D" id="mat_obsidian"]
-albedo_color = Color(0.05, 0.05, 0.06, 1)
-roughness = 0.12
-metallic = 0.25
+[sub_resource type="CylinderMesh" id="mesh_base_terrace"]
+material = SubResource("mat_stone_plinth")
+top_radius = 2.55
+bottom_radius = 2.85
+height = 0.46
+radial_segments = 8
 
 [sub_resource type="CylinderMesh" id="mesh_pedestal"]
-material = SubResource("mat_obsidian")
-top_radius = 1.4
-bottom_radius = 1.85
-height = 1.2
+material = SubResource("mat_stone_plinth")
+top_radius = 1.48
+bottom_radius = 1.88
+height = 0.95
 radial_segments = 24
+
+[sub_resource type="TorusMesh" id="mesh_pedestal_collar"]
+material = SubResource("mat_aged_bronze")
+inner_radius = 1.38
+outer_radius = 1.62
+rings = 32
+ring_segments = 12
+
+[sub_resource type="CylinderMesh" id="mesh_dragon_pillar"]
+material = SubResource("mat_aged_bronze")
+top_radius = 0.13
+bottom_radius = 0.18
+height = 2.02
+radial_segments = 16
+
+[sub_resource type="TorusMesh" id="mesh_cloud_collar"]
+material = SubResource("mat_aged_bronze")
+inner_radius = 0.13
+outer_radius = 0.25
+rings = 16
+ring_segments = 8
+
+[sub_resource type="SphereMesh" id="mesh_pillar_finial"]
+material = SubResource("mat_inner_gilded")
+radius = 0.15
+height = 0.3
+radial_segments = 16
+rings = 10
+
+[sub_resource type="TorusMesh" id="mesh_horizon_ring"]
+material = SubResource("mat_aged_bronze")
+inner_radius = 1.66
+outer_radius = 1.82
+rings = 48
+ring_segments = 12
+
+[sub_resource type="TorusMesh" id="mesh_meridian_ring"]
+material = SubResource("mat_aged_bronze")
+inner_radius = 1.48
+outer_radius = 1.60
+rings = 48
+ring_segments = 12
+
+[sub_resource type="TorusMesh" id="mesh_ecliptic_ring"]
+material = SubResource("mat_aged_bronze")
+inner_radius = 1.28
+outer_radius = 1.39
+rings = 48
+ring_segments = 12
 
 [sub_resource type="TorusMesh" id="mesh_outer_shell"]
 material = SubResource("mat_aged_bronze")
 inner_radius = 0.82
 outer_radius = 1.08
-rings = 32
+rings = 36
 ring_segments = 16
 
 [sub_resource type="SphereMesh" id="mesh_inner_shell"]
 material = SubResource("mat_inner_gilded")
 radius = 0.64
 height = 1.28
-radial_segments = 24
-rings = 16
+radial_segments = 28
+rings = 18
+
+[sub_resource type="CylinderMesh" id="mesh_polar_axle"]
+material = SubResource("mat_aged_bronze")
+top_radius = 0.055
+bottom_radius = 0.055
+height = 3.15
+radial_segments = 12
 
 [sub_resource type="CylinderMesh" id="mesh_gear"]
 material = SubResource("mat_aged_bronze")
-top_radius = 0.65
-bottom_radius = 0.65
+top_radius = 0.62
+bottom_radius = 0.62
 height = 0.18
+radial_segments = 16
+
+[sub_resource type="CylinderMesh" id="mesh_gear_shaft"]
+material = SubResource("mat_aged_bronze")
+top_radius = 0.09
+bottom_radius = 0.09
+height = 2.05
+radial_segments = 12
+
+[sub_resource type="CylinderMesh" id="mesh_telescope_stand"]
+material = SubResource("mat_aged_bronze")
+top_radius = 0.16
+bottom_radius = 0.34
+height = 1.1
 radial_segments = 16
 
 [sub_resource type="CylinderMesh" id="mesh_telescope_tube"]
@@ -59,7 +154,14 @@ material = SubResource("mat_aged_bronze")
 top_radius = 0.12
 bottom_radius = 0.16
 height = 2.6
-radial_segments = 16
+radial_segments = 18
+
+[sub_resource type="TorusMesh" id="mesh_tube_collar"]
+material = SubResource("mat_inner_gilded")
+inner_radius = 0.115
+outer_radius = 0.185
+rings = 20
+ring_segments = 10
 
 [sub_resource type="SphereMesh" id="mesh_lens"]
 material = SubResource("mat_crystal_lens")
@@ -71,9 +173,97 @@ rings = 8
 [node name="MoziUniverseMachine" type="Node3D"]
 script = ExtResource("1_mozi_script")
 
+[node name="BaseTerrace" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.23, 0)
+mesh = SubResource("mesh_base_terrace")
+
 [node name="Pedestal" type="MeshInstance3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.6, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.88, 0)
 mesh = SubResource("mesh_pedestal")
+
+[node name="PedestalCollar" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.32, 0)
+mesh = SubResource("mesh_pedestal_collar")
+
+[node name="DragonPillars" type="Node3D" parent="."]
+
+[node name="PillarNW" type="MeshInstance3D" parent="DragonPillars"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.25, 1.44, -1.25)
+mesh = SubResource("mesh_dragon_pillar")
+
+[node name="CollarNW" type="MeshInstance3D" parent="DragonPillars/PillarNW"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.48, 0)
+mesh = SubResource("mesh_cloud_collar")
+
+[node name="FinialNW" type="MeshInstance3D" parent="DragonPillars/PillarNW"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.08, 0)
+mesh = SubResource("mesh_pillar_finial")
+
+[node name="PillarNE" type="MeshInstance3D" parent="DragonPillars"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.25, 1.44, -1.25)
+mesh = SubResource("mesh_dragon_pillar")
+
+[node name="CollarNE" type="MeshInstance3D" parent="DragonPillars/PillarNE"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.48, 0)
+mesh = SubResource("mesh_cloud_collar")
+
+[node name="FinialNE" type="MeshInstance3D" parent="DragonPillars/PillarNE"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.08, 0)
+mesh = SubResource("mesh_pillar_finial")
+
+[node name="PillarSW" type="MeshInstance3D" parent="DragonPillars"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.25, 1.44, 1.25)
+mesh = SubResource("mesh_dragon_pillar")
+
+[node name="CollarSW" type="MeshInstance3D" parent="DragonPillars/PillarSW"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.48, 0)
+mesh = SubResource("mesh_cloud_collar")
+
+[node name="FinialSW" type="MeshInstance3D" parent="DragonPillars/PillarSW"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.08, 0)
+mesh = SubResource("mesh_pillar_finial")
+
+[node name="PillarSE" type="MeshInstance3D" parent="DragonPillars"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.25, 1.44, 1.25)
+mesh = SubResource("mesh_dragon_pillar")
+
+[node name="CollarSE" type="MeshInstance3D" parent="DragonPillars/PillarSE"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.48, 0)
+mesh = SubResource("mesh_cloud_collar")
+
+[node name="FinialSE" type="MeshInstance3D" parent="DragonPillars/PillarSE"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.08, 0)
+mesh = SubResource("mesh_pillar_finial")
+
+[node name="HorizonRing" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.35, 0)
+mesh = SubResource("mesh_horizon_ring")
+
+[node name="MeridianRing" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.35, 0)
+
+[node name="MeridianWest" type="MeshInstance3D" parent="MeridianRing"]
+transform = Transform3D(0, -1, 0, 1, 0, 0, 0, 0, 1, -0.09, 0, 0)
+mesh = SubResource("mesh_meridian_ring")
+
+[node name="MeridianEast" type="MeshInstance3D" parent="MeridianRing"]
+transform = Transform3D(0, -1, 0, 1, 0, 0, 0, 0, 1, 0.09, 0, 0)
+mesh = SubResource("mesh_meridian_ring")
+
+[node name="PolarAxle" type="MeshInstance3D" parent="MeridianRing"]
+transform = Transform3D(1, 0, 0, 0, 0.819152, -0.573576, 0, 0.573576, 0.819152, 0, 0, 0)
+mesh = SubResource("mesh_polar_axle")
+
+[node name="EclipticRing" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.35, 0)
+
+[node name="EquatorRing" type="MeshInstance3D" parent="EclipticRing"]
+transform = Transform3D(1, 0, 0, 0, 0.819152, -0.573576, 0, 0.573576, 0.819152, 0, 0, 0)
+mesh = SubResource("mesh_ecliptic_ring")
+
+[node name="ObliqueEcliptic" type="MeshInstance3D" parent="EclipticRing"]
+transform = Transform3D(0.91706, -0.398749, 0, 0.326636, 0.751212, -0.573576, 0.228713, 0.526004, 0.819152, 0, 0, 0)
+mesh = SubResource("mesh_ecliptic_ring")
 
 [node name="OuterBronzeShell" type="MeshInstance3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.35, 0)
@@ -81,6 +271,10 @@ mesh = SubResource("mesh_outer_shell")
 
 [node name="OuterCrossRing" type="MeshInstance3D" parent="OuterBronzeShell"]
 transform = Transform3D(1, 0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0)
+mesh = SubResource("mesh_outer_shell")
+
+[node name="OuterMeridianBand" type="MeshInstance3D" parent="OuterBronzeShell"]
+transform = Transform3D(0, -1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0)
 mesh = SubResource("mesh_outer_shell")
 
 [node name="InnerStarShell" type="MeshInstance3D" parent="."]
@@ -98,14 +292,34 @@ mesh = SubResource("mesh_gear")
 transform = Transform3D(1, 0, 0, 0, 0, -1, 0, 1, 0, 0.78, 0, 0)
 mesh = SubResource("mesh_gear")
 
+[node name="GearShaft" type="MeshInstance3D" parent="GearAssembly"]
+transform = Transform3D(0, -1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0)
+mesh = SubResource("mesh_gear_shaft")
+
 [node name="CopperTelescope" type="Node3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.8, 1.1, 0.8)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.1, 1.1, 0.9)
+
+[node name="Stand" type="MeshInstance3D" parent="CopperTelescope"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.55, 0)
+mesh = SubResource("mesh_telescope_stand")
 
 [node name="TubePivot" type="Node3D" parent="CopperTelescope"]
 
 [node name="TubeMesh" type="MeshInstance3D" parent="CopperTelescope/TubePivot"]
 transform = Transform3D(1, 0, 0, 0, 0, -1, 0, 1, 0, 0, 0, -0.8)
 mesh = SubResource("mesh_telescope_tube")
+
+[node name="CollarFront" type="MeshInstance3D" parent="CopperTelescope/TubePivot"]
+transform = Transform3D(1, 0, 0, 0, 0, -1, 0, 1, 0, 0, 0, -1.75)
+mesh = SubResource("mesh_tube_collar")
+
+[node name="CollarMid" type="MeshInstance3D" parent="CopperTelescope/TubePivot"]
+transform = Transform3D(1, 0, 0, 0, 0, -1, 0, 1, 0, 0, 0, -0.65)
+mesh = SubResource("mesh_tube_collar")
+
+[node name="CollarRear" type="MeshInstance3D" parent="CopperTelescope/TubePivot"]
+transform = Transform3D(1, 0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0.35)
+mesh = SubResource("mesh_tube_collar")
 
 [node name="CrystalLens" type="MeshInstance3D" parent="CopperTelescope/TubePivot"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -2.1)

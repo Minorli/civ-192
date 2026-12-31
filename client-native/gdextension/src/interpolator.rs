@@ -14,8 +14,8 @@
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use protocol_wire::{
-    AtmosphericSnowPhase, CatastropheKind, EraClassification, PolarizationState,
-    SkyObservationSnapshot, StellarOpticalBody, format_civ_label,
+    AtmosphericSnowPhase, CalendarForecastSnapshot, CatastropheKind, EraClassification,
+    PolarizationState, SkyObservationSnapshot, StellarOpticalBody, format_civ_label,
 };
 
 /// Normalizes an azimuth angle in radians into the half-open interval `[0, 2*pi)`.
@@ -204,6 +204,11 @@ pub struct InterpolatedSkyFrame {
     pub giant_moon_elevation_rad: f32,
     pub time_compression_factor: f64,
     pub exit_portal_active: bool,
+    pub exodus_ships_completed: u16,
+    pub exodus_fleet_ignited: bool,
+    pub calendar_forecast: Option<CalendarForecastSnapshot>,
+    pub discovered_monolith_count: u32,
+    pub unexcavated_monolith_count: u32,
     pub epoch_reset_detected: bool,
     pub snapshot_count: u64,
     pub extrapolation_age_secs: f32,
@@ -240,6 +245,11 @@ impl InterpolatedSkyFrame {
             giant_moon_elevation_rad: clamp_elevation_rad(snap.giant_moon_elevation_rad),
             time_compression_factor: snap.time_compression_factor,
             exit_portal_active: snap.exit_portal_active,
+            exodus_ships_completed: snap.exodus_ships_completed,
+            exodus_fleet_ignited: snap.exodus_fleet_ignited,
+            calendar_forecast: snap.calendar_forecast.clone(),
+            discovered_monolith_count: snap.discovered_monolith_count,
+            unexcavated_monolith_count: snap.unexcavated_monolith_count,
             epoch_reset_detected,
             snapshot_count,
             extrapolation_age_secs: 0.0,
@@ -383,6 +393,11 @@ impl SkyInterpolator {
             smoothed.giant_moon_present = target.giant_moon_present;
             smoothed.time_compression_factor = target.time_compression_factor;
             smoothed.exit_portal_active = target.exit_portal_active;
+            smoothed.exodus_ships_completed = target.exodus_ships_completed;
+            smoothed.exodus_fleet_ignited = target.exodus_fleet_ignited;
+            smoothed.calendar_forecast = target.calendar_forecast.clone();
+            smoothed.discovered_monolith_count = target.discovered_monolith_count;
+            smoothed.unexcavated_monolith_count = target.unexcavated_monolith_count;
             smoothed.snapshot_count = self.snapshot_count;
             for (slot, smoothed_star) in smoothed.stars.iter_mut().enumerate() {
                 let target_star =
@@ -480,6 +495,11 @@ impl SkyInterpolator {
         smoothed.giant_moon_present = target.giant_moon_present;
         smoothed.time_compression_factor = target.time_compression_factor;
         smoothed.exit_portal_active = target.exit_portal_active;
+        smoothed.exodus_ships_completed = target.exodus_ships_completed;
+        smoothed.exodus_fleet_ignited = target.exodus_fleet_ignited;
+        smoothed.calendar_forecast = target.calendar_forecast.clone();
+        smoothed.discovered_monolith_count = target.discovered_monolith_count;
+        smoothed.unexcavated_monolith_count = target.unexcavated_monolith_count;
         smoothed.snapshot_count = self.snapshot_count;
         smoothed.extrapolation_age_secs = self.extrapolation_age_secs;
 
@@ -616,6 +636,11 @@ impl SkyInterpolator {
             )),
             time_compression_factor: target.time_compression_factor,
             exit_portal_active: target.exit_portal_active,
+            exodus_ships_completed: target.exodus_ships_completed,
+            exodus_fleet_ignited: target.exodus_fleet_ignited,
+            calendar_forecast: target.calendar_forecast.clone(),
+            discovered_monolith_count: target.discovered_monolith_count,
+            unexcavated_monolith_count: target.unexcavated_monolith_count,
             epoch_reset_detected: self.pending_epoch_reset,
             snapshot_count: self.snapshot_count,
             extrapolation_age_secs: self.extrapolation_age_secs,
@@ -695,6 +720,11 @@ mod tests {
             giant_moon_elevation_rad: 20.0_f32.to_radians(),
             time_compression_factor: 1.0,
             exit_portal_active: false,
+            exodus_ships_completed: 0,
+            exodus_fleet_ignited: false,
+            calendar_forecast: None,
+            discovered_monolith_count: 0,
+            unexcavated_monolith_count: 0,
         }
     }
 
@@ -875,5 +905,44 @@ mod tests {
             f2.stars[0].polarization_state,
             PolarizationState::FlyingStar
         );
+    }
+
+    #[test]
+    fn v020_phase3_and_phase4_fields_propagate_and_reset() {
+        let mut interp = SkyInterpolator::new();
+        let mut snap = make_snapshot(2, 192, 50, 45.0, 290.0, PolarizationState::SolarCorona);
+        snap.exodus_ships_completed = 640;
+        snap.exodus_fleet_ignited = false;
+        snap.discovered_monolith_count = 3;
+        snap.unexcavated_monolith_count = 2;
+        snap.calendar_forecast = Some(CalendarForecastSnapshot {
+            precision_bits: 16,
+            horizon_days: 30.0,
+            predicted_era: EraClassification::StableEra,
+            predicted_temp_kelvin_curve: vec![290.0, 292.0, 289.0],
+            eclipse_blind_spot_risk: true,
+            chaos_divergence_index: 0.78,
+            generated_sim_time_years: 12.5,
+        });
+
+        interp.push_snapshot(snap);
+        let f1 = interp.sample(0.016).expect("sample frame");
+        assert_eq!(f1.exodus_ships_completed, 640);
+        assert!(!f1.exodus_fleet_ignited);
+        assert_eq!(f1.discovered_monolith_count, 3);
+        assert_eq!(f1.unexcavated_monolith_count, 2);
+        let fc = f1.calendar_forecast.as_ref().expect("forecast present");
+        assert_eq!(fc.precision_bits, 16);
+        assert!(fc.eclipse_blind_spot_risk);
+
+        // Next snapshot ignites the 1,000-ship fleet.
+        let mut snap2 = make_snapshot(2, 192, 51, 46.0, 291.0, PolarizationState::SolarCorona);
+        snap2.exodus_ships_completed = 1000;
+        snap2.exodus_fleet_ignited = true;
+        interp.push_snapshot(snap2);
+        let f2 = interp.sample(0.016).expect("sample frame 2");
+        assert_eq!(f2.exodus_ships_completed, 1000);
+        assert!(f2.exodus_fleet_ignited);
+        assert!(f2.calendar_forecast.is_none());
     }
 }

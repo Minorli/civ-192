@@ -175,6 +175,84 @@ pub fn build_micro_perturbation_command(
     }
 }
 
+/// Builds an `EXCAVATE_MONOLITH` command frame for deep-crust archaeological excavation.
+pub fn build_excavate_monolith_command(
+    client_seq: u64,
+    settlement_id: String,
+    monolith_id: i64,
+) -> ClientFrame {
+    let now_ms = unix_timestamp_ms();
+    ClientFrame::ClientCommand {
+        client_seq,
+        idempotency_key: next_idempotency_key("excavate", client_seq, now_ms),
+        payload: CommandPayload::ExcavateMonolith {
+            settlement_id,
+            monolith_id,
+        },
+    }
+}
+
+/// Builds an `UPGRADE_VAULT` command frame to deepen subterranean dry-vault survival tiers.
+pub fn build_upgrade_vault_command(client_seq: u64, settlement_id: String) -> ClientFrame {
+    let now_ms = unix_timestamp_ms();
+    ClientFrame::ClientCommand {
+        client_seq,
+        idempotency_key: next_idempotency_key("upgrade-vault", client_seq, now_ms),
+        payload: CommandPayload::UpgradeVault { settlement_id },
+    }
+}
+
+/// Builds a `RUN_EPHEMERIS_FORECAST` command frame using finite-precision (`8/16/32/64`-bit) arithmetic.
+pub fn build_run_ephemeris_forecast_command(
+    client_seq: u64,
+    settlement_id: String,
+    precision_bits: u8,
+) -> ClientFrame {
+    let now_ms = unix_timestamp_ms();
+    let canonical_bits = match precision_bits {
+        8 | 16 | 32 | 64 => precision_bits,
+        b if b < 12 => 8,
+        b if b < 24 => 16,
+        b if b < 48 => 32,
+        _ => 64,
+    };
+    ClientFrame::ClientCommand {
+        client_seq,
+        idempotency_key: next_idempotency_key("ephemeris", client_seq, now_ms),
+        payload: CommandPayload::RunEphemerisForecast {
+            settlement_id,
+            precision_bits: canonical_bits,
+        },
+    }
+}
+
+/// Builds a `BUILD_EXODUS_SHIPS` command frame to construct hulls in the `30 x 30` star array.
+pub fn build_build_exodus_ships_command(
+    client_seq: u64,
+    settlement_id: String,
+    ship_batch: u16,
+) -> ClientFrame {
+    let now_ms = unix_timestamp_ms();
+    ClientFrame::ClientCommand {
+        client_seq,
+        idempotency_key: next_idempotency_key("exodus-build", client_seq, now_ms),
+        payload: CommandPayload::BuildExodusShips {
+            settlement_id,
+            ship_batch,
+        },
+    }
+}
+
+/// Builds an `IGNITE_EXODUS_FLEET` command frame to ignite all 1,000 synchronous-orbit starships.
+pub fn build_ignite_exodus_fleet_command(client_seq: u64, settlement_id: String) -> ClientFrame {
+    let now_ms = unix_timestamp_ms();
+    ClientFrame::ClientCommand {
+        client_seq,
+        idempotency_key: next_idempotency_key("exodus-ignite", client_seq, now_ms),
+        payload: CommandPayload::IgniteExodusFleet { settlement_id },
+    }
+}
+
 /// Builds a canonical Qin-1 1-bit full-adder gate netlist (`a`, `b`, `carry_in` -> `[sum, carry_out]`).
 ///
 /// Gate topology (5 gates, 15 flag-bearing soldiers):
@@ -255,7 +333,7 @@ pub fn validate_ws_url(ws_url: &str) -> Result<url::Url, String> {
 pub enum SessionEvent {
     Connected { url: String },
     Disconnected { reason: String },
-    Frame(ServerFrame),
+    Frame(Box<ServerFrame>),
     RttUpdated { rtt_ms: f64 },
     Error { message: String },
 }
@@ -532,7 +610,7 @@ async fn run_worker(
                                         }
                                         ServerFrame::CommandAck { .. } => {}
                                     }
-                                    let _ = incoming_tx.send(SessionEvent::Frame(frame));
+                                    let _ = incoming_tx.send(SessionEvent::Frame(Box::new(frame)));
                                 }
                                 Err(e) => {
                                     let _ = incoming_tx.send(SessionEvent::Error {
@@ -761,5 +839,23 @@ mod tests {
         assert!(validate_ws_url("wss://civ192.example.com:16666/ws").is_ok());
         assert!(validate_ws_url("https://civ192.example.com:16666/ws").is_err());
         assert!(validate_ws_url("not a url").is_err());
+    }
+
+    #[test]
+    fn v020_phase3_and_phase4_commands_roundtrip() {
+        let frames = [
+            build_excavate_monolith_command(11, "east-basin".to_string(), 7),
+            build_upgrade_vault_command(12, "east-basin".to_string()),
+            build_run_ephemeris_forecast_command(13, "east-basin".to_string(), 16),
+            build_run_ephemeris_forecast_command(14, "east-basin".to_string(), 64),
+            build_build_exodus_ships_command(15, "east-basin".to_string(), 100),
+            build_ignite_exodus_fleet_command(16, "east-basin".to_string()),
+        ];
+
+        for frame in frames {
+            let bytes = encode_client_frame(&frame).expect("encode v0.2.0 command");
+            let decoded = decode_client_frame(&bytes).expect("decode v0.2.0 command");
+            assert_eq!(frame, decoded);
+        }
     }
 }

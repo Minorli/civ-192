@@ -20,7 +20,7 @@ signal update_download_progress(bytes_downloaded: int, total_bytes: int)
 signal update_verified_ready(local_archive_path: String, sha256_hex: String)
 signal update_failed(reason: String)
 
-const CURRENT_CLIENT_VERSION: String = "0.1.0"
+const CURRENT_CLIENT_VERSION: String = "0.2.0"
 const CURRENT_PROTOCOL_VERSION: int = 1
 const DEFAULT_GITHUB_MANIFEST_URL: String = "https://github.com/Minorli/civ-192/releases/latest/download/release-manifest.json"
 const DEFAULT_GITHUB_API_LATEST_URL: String = "https://api.github.com/repos/Minorli/civ-192/releases/latest"

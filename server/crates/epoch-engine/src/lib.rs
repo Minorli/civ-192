@@ -1,36 +1,44 @@
 //! Authoritative era adjudication, six extinction catastrophes, multi-continent
 //! parallel settlements, Qin-1 human-formation computer simulator, and canonical
-//! three-stage progression engine for Civilization No. 192 (`civ-192`).
+//! three-stage progression & Exodus finale engine for Civilization No. 192 (`civ-192`).
 
 pub mod catastrophe;
 pub mod progression;
 pub mod qin_computer;
 pub mod settlement;
 
+use std::collections::{HashMap, HashSet};
+
 use protocol_wire::{
-    format_civ_label, AtmosphericSnowPhase, CatastropheKind, CircuitEvalSummary, CommandPayload,
-    EpochEventNotice, EraClassification, GameProgressionLevel, SettlementStateSnapshot,
+    format_civ_label, AtmosphericSnowPhase, CalendarForecastSnapshot, CatastropheKind,
+    CircuitEvalSummary, CivilizationTechEra, CommandPayload, EpochEventNotice, EraClassification,
+    GameProgressionLevel, SettlementStateSnapshot, EXODUS_FLEET_TARGET_SHIPS,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 pub use crate::catastrophe::{
     adjudicate_site, classify_catastrophe, classify_snow_phase, EnvironmentSample,
-    DRY_ICE_FREEZING_KELVIN, GREAT_RIP_ROCHE_THRESHOLD, SOLID_O2_N2_FREEZING_KELVIN,
-    WATER_FREEZING_KELVIN,
+    DRY_ICE_FREEZING_KELVIN, GREAT_RIP_ROCHE_THRESHOLD, SNOW_PHASE_HYSTERESIS_KELVIN,
+    SOLID_O2_N2_FREEZING_KELVIN, WATER_FREEZING_KELVIN,
 };
 pub use crate::qin_computer::simulate_qin1_circuit;
 pub use crate::settlement::{
-    ContinentalSettlement, DEHYDRATION_WINDOW_SECS, REHYDRATE_MAX_TEMP_KELVIN,
-    REHYDRATE_MIN_TEMP_KELVIN, TIME_COMPRESSION_BARREN_COOLING,
-    TIME_COMPRESSION_DEHYDRATED_HOURGLASS, TIME_COMPRESSION_NORMAL,
+    canonical_sage_persona, tech_era_cap_for_progression, ContinentalSettlement,
+    AUTONOMOUS_DEHYDRATE_COLD_KELVIN, AUTONOMOUS_DEHYDRATE_HEAT_KELVIN,
+    AUTONOMOUS_REHYDRATE_STABLE_SECS, DEFAULT_VAULT_DEPTH_TIER, DEHYDRATION_WINDOW_SECS,
+    MAX_VAULT_DEPTH_TIER, REHYDRATE_MAX_TEMP_KELVIN, REHYDRATE_MIN_TEMP_KELVIN,
+    TIME_COMPRESSION_BARREN_COOLING, TIME_COMPRESSION_DEHYDRATED_HOURGLASS,
+    TIME_COMPRESSION_NORMAL, VAULT_UPGRADE_CAPACITY_BONUS,
 };
 
 use crate::catastrophe::{
     max_catastrophe, max_snow_phase, AtmosphericSnowTracker, SiteAdjudication,
 };
 use crate::progression::ProgressionTracker;
-use crate::settlement::LocalStepContext;
+use crate::settlement::{LocalStepContext, CONTINENT_SPECS};
+
+const MAX_EXODUS_SHIP_BATCH: u16 = 250;
 
 #[derive(Debug, Error)]
 pub enum EpochEngineError {
@@ -78,6 +86,9 @@ pub enum EpochEngineError {
 
     #[error("invalid command parameter: {0}")]
     InvalidCommandParameter(String),
+
+    #[error("progression locked: {0}")]
+    ProgressionLocked(String),
 }
 
 /// Authoritative output produced on every simulation step of `EpochWorldEngine::tick`.
@@ -108,18 +119,30 @@ pub struct EpochWorldEngine {
     exit_portal_active: bool,
     wipe_recovery_emitted: bool,
     last_stationary_omen: bool,
+    exodus_ships_completed: u16,
+    exodus_fleet_ignited: bool,
+    discovered_monolith_count: u32,
+    unexcavated_monolith_count: u32,
+    latest_forecasts: HashMap<String, CalendarForecastSnapshot>,
+    emitted_epoch_milestones: HashSet<String>,
     snow_tracker: AtmosphericSnowTracker,
     progression: ProgressionTracker,
     settlements: Vec<ContinentalSettlement>,
 }
 
 impl EpochWorldEngine {
-    /// Initializes a clean Genesis Zero (`Civ #000`, `epoch_id = 0`) world state.
+    /// Initializes a clean Genesis Zero (`epoch_id = 0`) world state with distinct
+    /// parallel continental civilization numbers (`east-basin = Civ #000`,
+    /// `west-rift = Civ #001`, `polar-abyss = Civ #002`, `global_civ_counter = 2`).
     pub fn new_genesis_zero(species_memory_baseline: f32) -> Self {
         let clamped_baseline = species_memory_baseline.clamp(0.0, 1.0);
+        let level = GameProgressionLevel::Level1CosmicStructure;
+        let settlements =
+            ContinentalSettlement::initial_continents(0, clamped_baseline, level, 0);
+        let highest_civ = (CONTINENT_SPECS.len() as u64).saturating_sub(1);
         Self {
             epoch_id: 0,
-            global_civ_counter: 0,
+            global_civ_counter: highest_civ,
             giant_moon_present: false,
             species_memory_baseline: clamped_baseline,
             sim_time_years: 0.0,
@@ -127,13 +150,21 @@ impl EpochWorldEngine {
             exit_portal_active: false,
             wipe_recovery_emitted: false,
             last_stationary_omen: false,
+            exodus_ships_completed: 0,
+            exodus_fleet_ignited: false,
+            discovered_monolith_count: 0,
+            unexcavated_monolith_count: 0,
+            latest_forecasts: HashMap::new(),
+            emitted_epoch_milestones: HashSet::new(),
             snow_tracker: AtmosphericSnowTracker::new(),
-            progression: ProgressionTracker::new(GameProgressionLevel::Level1CosmicStructure),
-            settlements: ContinentalSettlement::initial_continents(0, clamped_baseline),
+            progression: ProgressionTracker::new(level),
+            settlements,
         }
     }
 
-    /// Restores durable cross-restart universe metadata from `heritage-vault`.
+    /// Restores durable cross-restart universe metadata from `heritage-vault`,
+    /// assigning distinct sequential civilization numbers to all three continents
+    /// so restarts remain idempotent and no two continents ever share a `Civ #NNN`.
     pub fn restore_metadata(
         &mut self,
         epoch_id: u64,
@@ -142,17 +173,26 @@ impl EpochWorldEngine {
         giant_moon_present: bool,
         species_memory_baseline: f32,
     ) {
+        let span = (CONTINENT_SPECS.len() as u64).saturating_sub(1);
+        let base_civ = global_civ_counter.saturating_sub(span);
+        let highest_civ = base_civ.saturating_add(span);
+
         self.epoch_id = epoch_id;
-        self.global_civ_counter = global_civ_counter;
+        self.global_civ_counter = highest_civ;
         self.progression.level = progression_level;
         self.giant_moon_present = giant_moon_present;
         self.species_memory_baseline = species_memory_baseline.clamp(0.0, 1.0);
         self.settlements = ContinentalSettlement::initial_continents(
-            global_civ_counter,
+            base_civ,
             self.species_memory_baseline,
+            progression_level,
+            self.discovered_monolith_count,
         );
         self.exit_portal_active = false;
         self.wipe_recovery_emitted = false;
+        self.last_stationary_omen = false;
+        self.latest_forecasts.clear();
+        self.emitted_epoch_milestones.clear();
         self.snow_tracker.reset();
     }
 
@@ -170,6 +210,88 @@ impl EpochWorldEngine {
 
     pub fn giant_moon_present(&self) -> bool {
         self.giant_moon_present
+    }
+
+    pub fn exodus_ships_completed(&self) -> u16 {
+        self.exodus_ships_completed
+    }
+
+    pub fn exodus_fleet_ignited(&self) -> bool {
+        self.exodus_fleet_ignited
+    }
+
+    /// Restores synchronous-orbit Exodus shipyard progress from durable persistence.
+    pub fn restore_exodus_state(&mut self, ships_completed: u16, fleet_ignited: bool) {
+        self.exodus_ships_completed = ships_completed.min(EXODUS_FLEET_TARGET_SHIPS);
+        self.exodus_fleet_ignited = fleet_ignited;
+        if fleet_ignited && self.progression.level < GameProgressionLevel::Exodus30x30StarArray {
+            self.progression.level = GameProgressionLevel::Exodus30x30StarArray;
+        }
+    }
+
+    /// Synchronizes excavated vs unexcavated deep-crust monolith counts with `heritage-vault`.
+    pub fn set_monolith_counts(&mut self, discovered: u32, unexcavated: u32) {
+        self.discovered_monolith_count = discovered;
+        self.unexcavated_monolith_count = unexcavated;
+    }
+
+    pub fn discovered_monolith_count(&self) -> u32 {
+        self.discovered_monolith_count
+    }
+
+    pub fn unexcavated_monolith_count(&self) -> u32 {
+        self.unexcavated_monolith_count
+    }
+
+    /// Stores the latest surface-astrometry calendar forecast for `settlement_id`.
+    ///
+    /// If the universe is at `Level2MechanicsAndComputation` and a high-precision
+    /// (`>= 32`-bit) forecast exhibits severe chaotic divergence (`>= 0.85`), organically
+    /// advances progression to `Pivot192ChaosUnsolvable` and emits the Civ #192 Giant
+    /// Pendulum Chaos Unsolvability milestone event.
+    pub fn record_calendar_forecast(
+        &mut self,
+        settlement_id: &str,
+        forecast: CalendarForecastSnapshot,
+    ) -> Vec<EpochEventNotice> {
+        let mut events = Vec::new();
+        let civ_number = self
+            .settlements
+            .iter()
+            .find(|s| s.settlement_id == settlement_id)
+            .map(|s| s.civ_number)
+            .unwrap_or(self.global_civ_counter);
+
+        self.latest_forecasts
+            .insert(settlement_id.to_string(), forecast.clone());
+
+        if let Some(pivot_event) = self.progression.evaluate_ephemeris_forecast(
+            &forecast,
+            self.epoch_id,
+            civ_number,
+            self.sim_time_years,
+        ) {
+            if let Some(settlement) = self
+                .settlements
+                .iter_mut()
+                .find(|s| s.settlement_id == settlement_id && s.alive)
+            {
+                if settlement.tech_era < CivilizationTechEra::AtomicInformationPendulum {
+                    settlement.set_tech_era(CivilizationTechEra::AtomicInformationPendulum);
+                }
+            }
+            events.push(pivot_event);
+        }
+
+        events
+    }
+
+    /// Returns the most recently compiled finite-precision calendar forecast for `settlement_id`.
+    pub fn latest_calendar_forecast(
+        &self,
+        settlement_id: &str,
+    ) -> Option<CalendarForecastSnapshot> {
+        self.latest_forecasts.get(settlement_id).cloned()
     }
 
     /// Returns `(settlement_id, latitude_deg, longitude_deg)` for all three continental sites.
@@ -191,8 +313,9 @@ impl EpochWorldEngine {
         self.settlements.iter().map(|s| s.to_snapshot()).collect()
     }
 
-    /// Steps planetary catastrophes, freezing snow evolution, continental survival,
-    /// hourglass time compression, and Red `EXIT` portal epoch-wipe adjudication.
+    /// Steps planetary catastrophes, freezing snow evolution, inter-continental radio
+    /// telegraphy, autonomous watchman instincts, continental survival, hourglass time
+    /// compression, and Red `EXIT` portal epoch-wipe adjudication.
     pub fn tick(
         &mut self,
         dt_real_secs: f64,
@@ -272,11 +395,16 @@ impl EpochWorldEngine {
             site_adjudications.push((site_id.clone(), adj, sample.clone()));
         }
 
-        // Update 3-stage atmospheric snow tracker during sub-zero Eternal Night.
-        let (tracked_snow, snow_transitioned) = self.snow_tracker.update(
+        // Update 3-stage atmospheric snow tracker with warming hysteresis.
+        // Keep `planetary_snow` accurate for real-time visual rendering even during ordinary
+        // nocturnal frost, BUT strictly gate chronicle events to true Eternal Night (all 3 stars
+        // in FlyingStar state, near_sun_count == 0) and deduplicate per epoch!
+        let is_true_eternal_night = planetary_catastrophe == CatastropheKind::EternalNight
+            && per_site_env.iter().all(|(_, s)| s.near_sun_count == 0);
+        let (tracked_snow, _snow_transitioned) = self.snow_tracker.update(
             min_temp_kelvin,
             min_flux_wm2,
-            planetary_catastrophe == CatastropheKind::EternalNight,
+            is_true_eternal_night,
             dt_sim_years,
             dt,
         );
@@ -285,7 +413,7 @@ impl EpochWorldEngine {
             planetary_snow = max_snow_phase(planetary_snow, adj.snow_phase);
         }
 
-        if snow_transitioned && planetary_snow != AtmosphericSnowPhase::None {
+        if is_true_eternal_night && planetary_snow != AtmosphericSnowPhase::None {
             let (code, headline, detail) = match planetary_snow {
                 AtmosphericSnowPhase::WaterSnow => (
                     "SNOW_PHASE_WATER",
@@ -313,18 +441,25 @@ impl EpochWorldEngine {
                 ),
                 AtmosphericSnowPhase::None => unreachable!(),
             };
-            events.push(EpochEventNotice {
-                epoch_id: self.epoch_id,
-                civ_number: self.global_civ_counter,
-                event_code: code.to_string(),
-                headline: headline.to_string(),
-                detail,
-                sim_time_years: self.sim_time_years,
-            });
+            if self.emitted_epoch_milestones.insert(code.to_string()) {
+                events.push(EpochEventNotice {
+                    epoch_id: self.epoch_id,
+                    civ_number: self.global_civ_counter,
+                    event_code: code.to_string(),
+                    headline: headline.to_string(),
+                    detail,
+                    sim_time_years: self.sim_time_years,
+                });
+            }
         }
 
-        // Emit Stationary Flying Star omen notice on rising edge ("飞星不动").
-        if any_stationary_omen && !self.last_stationary_omen {
+        // Emit deduplicated Stationary Flying Star omen notice on rising edge ("飞星不动").
+        if any_stationary_omen
+            && !self.last_stationary_omen
+            && self
+                .emitted_epoch_milestones
+                .insert("STATIONARY_FLYING_STAR_OMEN".to_string())
+        {
             events.push(EpochEventNotice {
                 epoch_id: self.epoch_id,
                 civ_number: self.global_civ_counter,
@@ -354,9 +489,67 @@ impl EpochWorldEngine {
             });
         }
 
+        // Inter-Continental Radio Telegraphy:
+        // If any alive settlement with `radio_unlocked == true` observes a stationary flying
+        // star omen, GiantSunInferno, or DualSunZenith, broadcast a deduplicated warning and
+        // immediately initiate precautionary dehydration on sister continents!
+        let radio_broadcaster: Option<(String, u64)> = self.settlements.iter().find_map(|s| {
+            if !s.alive || !s.radio_unlocked {
+                return None;
+            }
+            let (_, local_adj, local_sample) = site_adjudications
+                .iter()
+                .find(|(id, _, _)| id == &s.settlement_id)
+                .unwrap_or(&site_adjudications[0]);
+            let critical_omen = local_sample.stationary_omen
+                || matches!(
+                    local_adj.catastrophe,
+                    CatastropheKind::GiantSunInferno | CatastropheKind::DualSunZenith
+                );
+            if critical_omen {
+                Some((s.settlement_id.clone(), s.civ_number))
+            } else {
+                None
+            }
+        });
+
+        if let Some((sender_id, sender_civ)) = radio_broadcaster {
+            if self
+                .emitted_epoch_milestones
+                .insert("RADIO_TELEGRAPH_WARNING".to_string())
+            {
+                events.push(EpochEventNotice {
+                    epoch_id: self.epoch_id,
+                    civ_number: sender_civ,
+                    event_code: "RADIO_TELEGRAPH_WARNING".to_string(),
+                    headline: format!(
+                        "{} 跨洲无线电预警广播",
+                        format_civ_label(sender_civ)
+                    ),
+                    detail: "跨洲无线电预警：远端大陆观测到灭世天象，切勿盲目浸泡，立即封闭干仓！"
+                        .to_string(),
+                    sim_time_years: self.sim_time_years,
+                });
+            }
+
+            let epoch_id = self.epoch_id;
+            let sim_time = self.sim_time_years;
+            for sister in &mut self.settlements {
+                if sister.settlement_id != sender_id {
+                    if let Some(notice) =
+                        sister.trigger_precautionary_dehydration(epoch_id, sim_time)
+                    {
+                        events.push(notice);
+                    }
+                }
+            }
+        }
+
         // Step each continental settlement under its own local environment sample.
         let mut resettlements_ready: Vec<usize> = Vec::new();
         let any_alive_before = self.settlements.iter().any(|s| s.alive);
+        let current_progression = self.progression.level;
+        let discovered_monoliths = self.discovered_monolith_count;
 
         for (idx, settlement) in self.settlements.iter_mut().enumerate() {
             let matched = site_adjudications
@@ -368,11 +561,14 @@ impl EpochWorldEngine {
             let ready_for_parallel_resettle = settlement.step_local(
                 LocalStepContext {
                     dt_real_secs: dt,
+                    dt_sim_years,
                     sample: local_sample,
                     local_era: local_adj.era,
                     local_catastrophe: local_adj.catastrophe,
                     epoch_id: self.epoch_id,
                     species_memory_baseline: self.species_memory_baseline,
+                    progression_level: current_progression,
+                    discovered_monolith_count: discovered_monoliths,
                 },
                 &mut events,
             );
@@ -382,13 +578,18 @@ impl EpochWorldEngine {
         }
 
         // Re-ignite recovered wiped continents with the next global atomic Civ #N while
-        // another continent continues uninterrupted under its original civilization number.
+        // surviving sister continents continue uninterrupted under their original Civ #M.
         let still_has_alive = self.settlements.iter().any(|s| s.alive);
         if still_has_alive {
             for idx in resettlements_ready {
                 self.global_civ_counter = self.global_civ_counter.saturating_add(1);
                 let new_civ = self.global_civ_counter;
-                self.settlements[idx].resettle_with_civ(new_civ, self.species_memory_baseline);
+                self.settlements[idx].resettle_with_civ(
+                    new_civ,
+                    self.species_memory_baseline,
+                    self.progression.level,
+                    self.discovered_monolith_count,
+                );
                 let s = &self.settlements[idx];
                 events.push(EpochEventNotice {
                     epoch_id: self.epoch_id,
@@ -467,40 +668,62 @@ impl EpochWorldEngine {
         }
     }
 
-    /// Transitions the world into `Epoch #(E+1)` and allocates `Civ #(N+1)` after a full
-    /// surface wipe while preserving 512-bit orbital continuity, Giant Moon, and progression.
+    /// Transitions the world into `Epoch #(E+1)` and allocates distinct sequential
+    /// atomic civilization numbers across all three continents after a full surface wipe,
+    /// while preserving 512-bit orbital continuity, Giant Moon, progression level, and
+    /// synchronous-orbit Exodus starship construction (`exodus_ships_completed`).
     pub fn begin_next_epoch_after_wipe(
         &mut self,
         updated_species_memory_baseline: f32,
     ) -> EpochEventNotice {
         self.epoch_id = self.epoch_id.saturating_add(1);
-        self.global_civ_counter = self.global_civ_counter.saturating_add(1);
+        let first_new_civ = self.global_civ_counter.saturating_add(1);
+        let span = (CONTINENT_SPECS.len() as u64).saturating_sub(1);
+        self.global_civ_counter = first_new_civ.saturating_add(span);
+
         self.species_memory_baseline = updated_species_memory_baseline.clamp(0.0, 1.0);
         self.exit_portal_active = false;
         self.wipe_recovery_emitted = false;
+        self.last_stationary_omen = false;
+        self.latest_forecasts.clear();
+        self.emitted_epoch_milestones.clear();
         self.snow_tracker.reset();
 
+        // Previously excavated monoliths return to planetary crust heritage for the new epoch
+        // unless overridden by HeritageVault synchronization.
+        self.unexcavated_monolith_count = self
+            .unexcavated_monolith_count
+            .saturating_add(self.discovered_monolith_count);
+        self.discovered_monolith_count = 0;
+
         self.settlements = ContinentalSettlement::initial_continents(
-            self.global_civ_counter,
+            first_new_civ,
             self.species_memory_baseline,
+            self.progression.level,
+            self.discovered_monolith_count,
         );
 
-        let civ_label = format_civ_label(self.global_civ_counter);
+        let first_label = format_civ_label(first_new_civ);
+        let last_label = format_civ_label(self.global_civ_counter);
         EpochEventNotice {
             epoch_id: self.epoch_id,
-            civ_number: self.global_civ_counter,
+            civ_number: first_new_civ,
             event_code: "EPOCH_REBORN".to_string(),
-            headline: format!("{civ_label} Awakens Across the Three Continents"),
+            headline: format!("{first_label}..{last_label} Awaken Across the Three Continents"),
             detail: format!(
-                "Epoch {} initialized at {} with inherited species memory baseline {:.2}. Deep-crust monoliths and surviving subterranean vaults remain intact.",
-                self.epoch_id, civ_label, self.species_memory_baseline
+                "Epoch {} initialized with parallel civilizations {first_label}..{last_label} (species memory baseline {:.2}). Deep-crust monoliths, surviving subterranean vaults, and {}/{} orbital Exodus starships remain intact.",
+                self.epoch_id,
+                self.species_memory_baseline,
+                self.exodus_ships_completed,
+                EXODUS_FLEET_TARGET_SHIPS
             ),
             sim_time_years: self.sim_time_years,
         }
     }
 
     /// Applies an authoritative client command (`DEHYDRATE`, `REHYDRATE`, `ENGRAVE_MONOLITH`,
-    /// `COMMIT_CIRCUIT`, or `MICRO_PERTURBATION`).
+    /// `COMMIT_CIRCUIT`, `MICRO_PERTURBATION`, `EXCAVATE_MONOLITH`, `UPGRADE_VAULT`,
+    /// `RUN_EPHEMERIS_FORECAST`, `BUILD_EXODUS_SHIPS`, or `IGNITE_EXODUS_FLEET`).
     pub fn apply_command(
         &mut self,
         cmd: &CommandPayload,
@@ -726,6 +949,212 @@ impl EpochWorldEngine {
                 );
                 Ok((msg, None, events))
             }
+            CommandPayload::ExcavateMonolith {
+                settlement_id,
+                monolith_id,
+            } => {
+                if *monolith_id < 0 {
+                    return Err(EpochEngineError::InvalidCommandParameter(format!(
+                        "monolith_id must be non-negative, got {monolith_id}"
+                    )));
+                }
+                let era_cap = tech_era_cap_for_progression(self.progression.level);
+                let settlement = self.settlement_mut(settlement_id)?;
+                if !settlement.alive {
+                    return Err(EpochEngineError::SettlementWiped {
+                        settlement_id: settlement_id.clone(),
+                    });
+                }
+                if settlement.awake_population == 0 {
+                    return Err(EpochEngineError::NoAwakePopulation {
+                        settlement_id: settlement_id.clone(),
+                    });
+                }
+
+                let new_era = settlement.advance_tech_era_one_step(era_cap);
+                let new_sage = settlement.active_sage_persona.clone();
+                let civ_number = settlement.civ_number;
+                let civ_label = format_civ_label(civ_number);
+
+                self.discovered_monolith_count = self.discovered_monolith_count.saturating_add(1);
+                self.unexcavated_monolith_count =
+                    self.unexcavated_monolith_count.saturating_sub(1);
+
+                let detail = format!(
+                    "{} ({}) excavated deep-crust monolith #{} (discovered: {}); settlement technology advanced to {:?} ({}).",
+                    settlement_id,
+                    civ_label,
+                    monolith_id,
+                    self.discovered_monolith_count,
+                    new_era,
+                    new_sage
+                );
+                events.push(EpochEventNotice {
+                    epoch_id: self.epoch_id,
+                    civ_number,
+                    event_code: "MONOLITH_EXCAVATED".to_string(),
+                    headline: format!("{civ_label} Excavated Ancestral Monolith #{monolith_id}"),
+                    detail: detail.clone(),
+                    sim_time_years: self.sim_time_years,
+                });
+
+                Ok((detail, None, events))
+            }
+            CommandPayload::UpgradeVault { settlement_id } => {
+                let epoch_id = self.epoch_id;
+                let sim_time = self.sim_time_years;
+                let settlement = self.settlement_mut(settlement_id)?;
+                let (msg, notice) = settlement.upgrade_vault(epoch_id, sim_time)?;
+                events.push(notice);
+                Ok((msg, None, events))
+            }
+            CommandPayload::RunEphemerisForecast {
+                settlement_id,
+                precision_bits,
+            } => {
+                if !matches!(precision_bits, 8 | 16 | 32 | 64) {
+                    return Err(EpochEngineError::InvalidCommandParameter(format!(
+                        "precision_bits must be one of {{8, 16, 32, 64}}, got {precision_bits}"
+                    )));
+                }
+                let settlement = self.settlement_ref(settlement_id)?;
+                if !settlement.alive {
+                    return Err(EpochEngineError::SettlementWiped {
+                        settlement_id: settlement_id.clone(),
+                    });
+                }
+                if settlement.awake_population == 0 {
+                    return Err(EpochEngineError::NoAwakePopulation {
+                        settlement_id: settlement_id.clone(),
+                    });
+                }
+                let civ_label = format_civ_label(settlement.civ_number);
+                let msg = format!(
+                    "Surface ephemeris forecast ({}-bit fixed-point astrometry) authorized for {} ({}).",
+                    precision_bits, settlement_id, civ_label
+                );
+                Ok((msg, None, events))
+            }
+            CommandPayload::BuildExodusShips {
+                settlement_id,
+                ship_batch,
+            } => {
+                if self.progression.level < GameProgressionLevel::Pivot192ChaosUnsolvable {
+                    return Err(EpochEngineError::ProgressionLocked(
+                        "synchronous-orbit Exodus shipbuilding requires Pivot192ChaosUnsolvable (prove three-body chaos unsolvability first)".to_string(),
+                    ));
+                }
+                if self.exodus_fleet_ignited {
+                    return Err(EpochEngineError::InvalidCommandParameter(
+                        "Exodus 1,000-starship square array has already ignited".to_string(),
+                    ));
+                }
+                if self.exodus_ships_completed >= EXODUS_FLEET_TARGET_SHIPS {
+                    return Err(EpochEngineError::InvalidCommandParameter(format!(
+                        "all {} synchronous-orbit starships are already completed; issue IGNITE_EXODUS_FLEET",
+                        EXODUS_FLEET_TARGET_SHIPS
+                    )));
+                }
+
+                let clamped_batch = (*ship_batch).clamp(1, MAX_EXODUS_SHIP_BATCH);
+                let prev_total = self.exodus_ships_completed;
+                let new_total = prev_total
+                    .saturating_add(clamped_batch)
+                    .min(EXODUS_FLEET_TARGET_SHIPS);
+                let built = new_total.saturating_sub(prev_total);
+
+                let settlement = self.settlement_mut(settlement_id)?;
+                if !settlement.alive {
+                    return Err(EpochEngineError::SettlementWiped {
+                        settlement_id: settlement_id.clone(),
+                    });
+                }
+                if settlement.awake_population == 0 {
+                    return Err(EpochEngineError::NoAwakePopulation {
+                        settlement_id: settlement_id.clone(),
+                    });
+                }
+
+                settlement.set_tech_era(CivilizationTechEra::InterstellarExodusShipyard);
+                let civ_number = settlement.civ_number;
+                let civ_label = format_civ_label(civ_number);
+
+                self.exodus_ships_completed = new_total;
+
+                let detail = format!(
+                    "{} ({}) launched {} starship hulls into the synchronous-orbit 30x30 square array ({}/{} completed across generations).",
+                    settlement_id, civ_label, built, self.exodus_ships_completed, EXODUS_FLEET_TARGET_SHIPS
+                );
+                events.push(EpochEventNotice {
+                    epoch_id: self.epoch_id,
+                    civ_number,
+                    event_code: "EXODUS_SHIPYARD_LAUNCH".to_string(),
+                    headline: format!(
+                        "{civ_label} Orbital Shipyard Launched {built} Starships ({}/{})",
+                        self.exodus_ships_completed, EXODUS_FLEET_TARGET_SHIPS
+                    ),
+                    detail: detail.clone(),
+                    sim_time_years: self.sim_time_years,
+                });
+
+                Ok((detail, None, events))
+            }
+            CommandPayload::IgniteExodusFleet { settlement_id } => {
+                if self.progression.level < GameProgressionLevel::Pivot192ChaosUnsolvable {
+                    return Err(EpochEngineError::ProgressionLocked(
+                        "Exodus fleet ignition requires Pivot192ChaosUnsolvable".to_string(),
+                    ));
+                }
+                if self.exodus_ships_completed < EXODUS_FLEET_TARGET_SHIPS {
+                    return Err(EpochEngineError::ProgressionLocked(format!(
+                        "Exodus fleet ignition requires all {} synchronous-orbit starships (currently {}/{})",
+                        EXODUS_FLEET_TARGET_SHIPS,
+                        self.exodus_ships_completed,
+                        EXODUS_FLEET_TARGET_SHIPS
+                    )));
+                }
+                if self.exodus_fleet_ignited {
+                    return Err(EpochEngineError::InvalidCommandParameter(
+                        "Exodus 1,000-starship array has already ignited".to_string(),
+                    ));
+                }
+
+                let settlement = self.settlement_mut(settlement_id)?;
+                if !settlement.alive {
+                    return Err(EpochEngineError::SettlementWiped {
+                        settlement_id: settlement_id.clone(),
+                    });
+                }
+                if settlement.awake_population == 0 {
+                    return Err(EpochEngineError::NoAwakePopulation {
+                        settlement_id: settlement_id.clone(),
+                    });
+                }
+
+                settlement.set_tech_era(CivilizationTechEra::InterstellarExodusShipyard);
+                let civ_number = settlement.civ_number;
+                let civ_label = format_civ_label(civ_number);
+
+                self.exodus_fleet_ignited = true;
+                self.progression.level = GameProgressionLevel::Exodus30x30StarArray;
+
+                let detail = format!(
+                    "Under the cold dawn of {} ({}), all {} starships arranged in the synchronous-orbit 30x30 square star array ignite simultaneously into one thousand miniature suns, illuminating the Trisolaran sky as the fleet departs toward a stable single-star system.",
+                    settlement_id, civ_label, EXODUS_FLEET_TARGET_SHIPS
+                );
+                events.push(EpochEventNotice {
+                    epoch_id: self.epoch_id,
+                    civ_number,
+                    event_code: "EXODUS_1000_SUNS_IGNITION".to_string(),
+                    headline: format!(
+                        "{civ_label} Expedition Finale: 1,000 Starships Ignite as 1,000 Suns"
+                    ),
+                    detail: detail.clone(),
+                    sim_time_years: self.sim_time_years,
+                });
+
+                Ok((detail, None, events))
+            }
         }
     }
 
@@ -820,8 +1249,24 @@ mod tests {
     fn six_catastrophes_three_stage_snow_and_great_rip_giant_moon() {
         let mut engine = EpochWorldEngine::new_genesis_zero(0.0);
         assert_eq!(engine.epoch_id(), 0);
-        assert_eq!(engine.global_civ_counter(), 0);
+        assert_eq!(engine.global_civ_counter(), 2);
         assert!(!engine.giant_moon_present());
+
+        // Verify distinct Genesis Zero parallel continental Civ #000 / #001 / #002.
+        let initial = engine.settlements_snapshot();
+        assert_eq!(initial[0].settlement_id, "east-basin");
+        assert_eq!(initial[0].civ_number, 0);
+        assert_eq!(initial[0].civ_label, "Civ #000");
+        assert_eq!(initial[0].tech_era, CivilizationTechEra::BonfireGnomon);
+        assert_eq!(initial[0].active_sage_persona, "拓荒守夜人");
+        assert_eq!(initial[0].vault_depth_tier, 3);
+        assert!(!initial[0].radio_unlocked);
+        assert_eq!(initial[1].settlement_id, "west-rift");
+        assert_eq!(initial[1].civ_number, 1);
+        assert_eq!(initial[1].civ_label, "Civ #001");
+        assert_eq!(initial[2].settlement_id, "polar-abyss");
+        assert_eq!(initial[2].civ_number, 2);
+        assert_eq!(initial[2].civ_label, "Civ #002");
 
         // Stable Era baseline: 1 near sun + 2 flying stars + moderate temperature.
         let stable = engine.tick(1.0, &all_sites(stable_sample(0.01, 288.15)));
@@ -839,12 +1284,20 @@ mod tests {
         assert_eq!(night_1.era, EraClassification::ChaoticEra);
         assert_eq!(night_1.active_catastrophe, CatastropheKind::EternalNight);
         assert_eq!(night_1.snow_phase, AtmosphericSnowPhase::WaterSnow);
+        assert!(night_1
+            .events
+            .iter()
+            .any(|e| e.event_code == "SNOW_PHASE_WATER"));
 
         cold.sim_time_years = 0.05;
         cold.surface_temp_kelvin = 185.0;
         let night_2 = engine.tick(1.0, &all_sites(cold.clone()));
         assert_eq!(night_2.active_catastrophe, CatastropheKind::EternalNight);
         assert_eq!(night_2.snow_phase, AtmosphericSnowPhase::DryIceSnow);
+        assert!(night_2
+            .events
+            .iter()
+            .any(|e| e.event_code == "SNOW_PHASE_DRY_ICE"));
 
         cold.sim_time_years = 0.10;
         cold.surface_temp_kelvin = 54.0;
@@ -854,6 +1307,10 @@ mod tests {
             night_3.snow_phase,
             AtmosphericSnowPhase::SolidOxygenNitrogenSnow
         );
+        assert!(night_3
+            .events
+            .iter()
+            .any(|e| e.event_code == "SNOW_PHASE_SOLID_O2_N2"));
 
         // 2. Giant Sun Inferno (Civ #141): 1 near sun at scorching perihelion.
         let mut giant_sun = stable_sample(0.11, 460.0);
@@ -910,6 +1367,76 @@ mod tests {
     }
 
     #[test]
+    fn nocturnal_frost_never_spams_chronicle_and_eternal_night_deduplicates_per_epoch() {
+        let mut engine = EpochWorldEngine::new_genesis_zero(0.0);
+
+        // Ordinary planetary night rotation: 1 near sun (day hemisphere warm, night hemisphere < 273.15 K).
+        // Visual `snow_phase` accurately reflects `WaterSnow`, but ZERO chronicle snow events may fire!
+        for cycle in 0..20 {
+            let t = 0.001 * (cycle as f64 + 1.0);
+            let day_site = stable_sample(t, 294.0);
+            let mut night_site = stable_sample(t, if cycle % 2 == 0 { 268.0 } else { 278.0 });
+            night_site.surface_radiative_flux_wm2 = 40.0;
+
+            let out = engine.tick(
+                20.0,
+                &[
+                    ("east-basin".to_string(), day_site.clone()),
+                    ("west-rift".to_string(), night_site),
+                    ("polar-abyss".to_string(), day_site),
+                ],
+            );
+            assert_eq!(out.active_catastrophe, CatastropheKind::None);
+            if cycle % 2 == 0 {
+                assert_eq!(out.snow_phase, AtmosphericSnowPhase::WaterSnow);
+            }
+            assert!(
+                !out.events
+                    .iter()
+                    .any(|e| e.event_code.starts_with("SNOW_PHASE_")),
+                "ordinary nocturnal frost must never emit SNOW_PHASE chronicle spam"
+            );
+        }
+
+        // Now enter true Eternal Night (all 3 stars are FlyingStar, near_sun_count == 0).
+        // Oscillating across 273.15 K multiple times must emit SNOW_PHASE_WATER strictly ONCE!
+        let mut snow_water_count = 0usize;
+        for step in 0..10 {
+            let temp = if step % 2 == 0 { 265.0 } else { 277.0 };
+            let mut eternal = stable_sample(0.03 + step as f64 * 0.001, temp);
+            eternal.near_sun_count = 0;
+            eternal.flying_star_count = 3;
+            eternal.surface_radiative_flux_wm2 = 5.0;
+            let out = engine.tick(10.0, &all_sites(eternal));
+            snow_water_count += out
+                .events
+                .iter()
+                .filter(|e| e.event_code == "SNOW_PHASE_WATER")
+                .count();
+        }
+        assert_eq!(
+            snow_water_count, 1,
+            "SNOW_PHASE_WATER must fire strictly once per epoch under true Eternal Night"
+        );
+
+        // After Epoch Wipe, milestone deduplication resets so the next epoch can record its own Eternal Night.
+        engine.begin_next_epoch_after_wipe(0.05);
+        let mut next_epoch_night = stable_sample(0.10, 260.0);
+        next_epoch_night.near_sun_count = 0;
+        next_epoch_night.flying_star_count = 3;
+        next_epoch_night.surface_radiative_flux_wm2 = 4.0;
+        let reborn_night = engine.tick(5.0, &all_sites(next_epoch_night));
+        assert_eq!(
+            reborn_night
+                .events
+                .iter()
+                .filter(|e| e.event_code == "SNOW_PHASE_WATER")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
     fn parallel_continental_survival_east_basin_wipes_while_west_rift_dehydrates() {
         let mut engine = EpochWorldEngine::new_genesis_zero(0.0);
         assert_eq!(engine.observer_sites().len(), 3);
@@ -923,6 +1450,7 @@ mod tests {
             })
             .expect("west-rift dehydration accepted");
         assert_eq!(start_events[0].event_code, "DEHYDRATION_STARTED");
+        assert_eq!(start_events[0].civ_number, 1);
 
         // Daylight-side East Basin & Polar Abyss are hit by scorching Giant Sun Inferno (960 K),
         // while night-side West Rift enjoys a 10+ minute thermal lag at 318 K.
@@ -968,24 +1496,37 @@ mod tests {
         );
 
         let snaps = engine.settlements_snapshot();
-        let east = snaps.iter().find(|s| s.settlement_id == "east-basin").unwrap();
-        let west = snaps.iter().find(|s| s.settlement_id == "west-rift").unwrap();
+        let east = snaps
+            .iter()
+            .find(|s| s.settlement_id == "east-basin")
+            .unwrap();
+        let west = snaps
+            .iter()
+            .find(|s| s.settlement_id == "west-rift")
+            .unwrap();
         assert!(!east.alive);
         assert!(west.alive);
-        assert_eq!(west.civ_number, 0);
-        assert_eq!(west.civ_label, "Civ #000");
+        assert_eq!(west.civ_number, 1);
+        assert_eq!(west.civ_label, "Civ #001");
         assert!(west.dehydrated_rolls >= 9_000);
 
-        // Once Stable Era returns, West Rift rehydrates with its original Civ #000 intact,
-        // and East Basin eventually re-ignites in parallel with Civ #001.
+        // Once Stable Era returns, West Rift rehydrates with its original Civ #001 intact,
+        // and East Basin & Polar Abyss re-ignite in parallel with distinct atomic Civ #003 & #004.
         let cool = stable_sample(0.12, 292.0);
         engine.tick(150.0, &all_sites(cool));
-        engine
-            .apply_command(&CommandPayload::Rehydrate {
-                settlement_id: "west-rift".to_string(),
-                vault_batch_id: None,
-            })
-            .expect("west-rift rehydrates in liquid lake");
+        let west_before_rehydrate = engine
+            .settlements_snapshot()
+            .into_iter()
+            .find(|s| s.settlement_id == "west-rift")
+            .unwrap();
+        if west_before_rehydrate.dehydrated_rolls > 0 {
+            engine
+                .apply_command(&CommandPayload::Rehydrate {
+                    settlement_id: "west-rift".to_string(),
+                    vault_batch_id: None,
+                })
+                .expect("west-rift rehydrates in liquid lake");
+        }
 
         let snaps_after = engine.settlements_snapshot();
         let east_reborn = snaps_after
@@ -996,9 +1537,15 @@ mod tests {
             .iter()
             .find(|s| s.settlement_id == "west-rift")
             .unwrap();
+        let polar_reborn = snaps_after
+            .iter()
+            .find(|s| s.settlement_id == "polar-abyss")
+            .unwrap();
         assert!(east_reborn.alive);
-        assert_eq!(west_awake.civ_number, 0);
-        assert!(east_reborn.civ_number > west_awake.civ_number);
+        assert!(polar_reborn.alive);
+        assert_eq!(west_awake.civ_number, 1);
+        assert_eq!(east_reborn.civ_number, 3);
+        assert_eq!(polar_reborn.civ_number, 4);
         assert!(west_awake.awake_population >= 9_000);
     }
 
@@ -1085,13 +1632,375 @@ mod tests {
         assert!(cool_out.exit_portal_active);
         assert!(cool_out.epoch_wiped);
 
-        // Advance to next epoch -> Civ #001 awakened, EXIT portal cleared.
+        // Advance to next epoch -> distinct atomic Civ #003 / #004 / #005 awakened!
         let reborn = engine.begin_next_epoch_after_wipe(0.15);
         assert_eq!(engine.epoch_id(), 1);
-        assert_eq!(engine.global_civ_counter(), 1);
-        assert_eq!(reborn.civ_number, 1);
+        assert_eq!(engine.global_civ_counter(), 5);
+        assert_eq!(reborn.civ_number, 3);
         assert_eq!(reborn.event_code, "EPOCH_REBORN");
-        assert!(engine.settlements_snapshot().iter().all(|s| s.alive));
+        let reborn_snaps = engine.settlements_snapshot();
+        assert!(reborn_snaps.iter().all(|s| s.alive));
+        assert_eq!(reborn_snaps[0].civ_number, 3);
+        assert_eq!(reborn_snaps[1].civ_number, 4);
+        assert_eq!(reborn_snaps[2].civ_number, 5);
+    }
+
+    #[test]
+    fn autonomous_watchman_council_survives_cold_snap_and_auto_rehydrates() {
+        // Species memory >= 0.02 activates Autonomous Watchman Council instinct.
+        let mut engine = EpochWorldEngine::new_genesis_zero(0.05);
+        let initial = engine.settlements_snapshot();
+        assert_eq!(initial[0].tech_era, CivilizationTechEra::WarringStatesBronze);
+        assert_eq!(initial[0].active_sage_persona, "周文王");
+
+        // Sub-228 K cold snap triggers emergency 0.82 dehydration automatically.
+        let mut cold_snap = stable_sample(0.01, 224.0);
+        cold_snap.near_sun_count = 0;
+        cold_snap.flying_star_count = 3;
+        cold_snap.surface_radiative_flux_wm2 = 12.0;
+
+        let start = engine.tick(10.0, &all_sites(cold_snap.clone()));
+        assert!(start
+            .events
+            .iter()
+            .any(|e| e.event_code == "DEHYDRATION_STARTED"));
+
+        // Finish the 600s dehydration window while cold deepens.
+        cold_snap.sim_time_years = 0.02;
+        cold_snap.surface_temp_kelvin = 180.0;
+        let sealed = engine.tick(600.0, &all_sites(cold_snap));
+        assert!(sealed
+            .events
+            .iter()
+            .any(|e| e.event_code == "DEHYDRATION_COMPLETE"));
+
+        let dehydrated = engine.settlements_snapshot();
+        assert!(dehydrated.iter().all(|s| s.alive && s.dehydrated_rolls > 0));
+
+        // Return to safe liquid-water Stable Era [279 K, 316 K] for >= 60s -> autonomous REHYDRATE!
+        let thaw = engine.tick(
+            AUTONOMOUS_REHYDRATE_STABLE_SECS + 5.0,
+            &all_sites(stable_sample(0.03, 294.0)),
+        );
+        assert!(thaw
+            .events
+            .iter()
+            .any(|e| e.event_code == "LAKE_REHYDRATION"));
+        let awake = engine.settlements_snapshot();
+        assert!(awake
+            .iter()
+            .all(|s| s.alive && s.dehydrated_rolls == 0 && s.awake_population > 5_000));
+    }
+
+    #[test]
+    fn intercontinental_radio_telegraphy_warns_and_dehydrates_sister_continents() {
+        let mut engine = EpochWorldEngine::new_genesis_zero(0.0);
+        engine.restore_metadata(
+            12,
+            191,
+            GameProgressionLevel::Level2MechanicsAndComputation,
+            false,
+            0.50,
+        );
+        // Excavate monoliths on polar-abyss until it reaches ModernGlobalNetwork (radio_unlocked = true).
+        engine.set_monolith_counts(0, 5);
+        for mid in 1..=3 {
+            engine
+                .apply_command(&CommandPayload::ExcavateMonolith {
+                    settlement_id: "polar-abyss".to_string(),
+                    monolith_id: mid,
+                })
+                .expect("excavate monolith");
+        }
+        let polar_before = engine
+            .settlements_snapshot()
+            .into_iter()
+            .find(|s| s.settlement_id == "polar-abyss")
+            .unwrap();
+        assert_eq!(polar_before.tech_era, CivilizationTechEra::ModernGlobalNetwork);
+        assert_eq!(polar_before.active_sage_persona, "全球观星台长");
+        assert!(polar_before.radio_unlocked);
+        assert_eq!(engine.discovered_monolith_count(), 3);
+        assert_eq!(engine.unexcavated_monolith_count(), 2);
+
+        // Polar Abyss detects a Stationary Flying Star omen while sister continents still enjoy calm skies.
+        let calm = stable_sample(0.05, 290.0);
+        let mut omen = stable_sample(0.05, 290.0);
+        omen.stationary_omen = true;
+
+        let out = engine.tick(
+            5.0,
+            &[
+                ("east-basin".to_string(), calm.clone()),
+                ("west-rift".to_string(), calm),
+                ("polar-abyss".to_string(), omen),
+            ],
+        );
+
+        let radio_events: Vec<&EpochEventNotice> = out
+            .events
+            .iter()
+            .filter(|e| e.event_code == "RADIO_TELEGRAPH_WARNING")
+            .collect();
+        assert_eq!(radio_events.len(), 1);
+        assert!(radio_events[0]
+            .detail
+            .contains("跨洲无线电预警：远端大陆观测到灭世天象，切勿盲目浸泡，立即封闭干仓！"));
+
+        // Sister continents immediately started precautionary dehydration!
+        let snaps = engine.settlements_snapshot();
+        let east = snaps
+            .iter()
+            .find(|s| s.settlement_id == "east-basin")
+            .unwrap();
+        let west = snaps
+            .iter()
+            .find(|s| s.settlement_id == "west-rift")
+            .unwrap();
+        assert!(east.dehydration_window_remaining_secs.is_some());
+        assert!(west.dehydration_window_remaining_secs.is_some());
+
+        // Subsequent tick with the same omen does NOT duplicate RADIO_TELEGRAPH_WARNING.
+        let mut omen2 = stable_sample(0.06, 290.0);
+        omen2.stationary_omen = true;
+        let out2 = engine.tick(
+            5.0,
+            &[
+                ("east-basin".to_string(), stable_sample(0.06, 290.0)),
+                ("west-rift".to_string(), stable_sample(0.06, 290.0)),
+                ("polar-abyss".to_string(), omen2),
+            ],
+        );
+        assert!(!out2
+            .events
+            .iter()
+            .any(|e| e.event_code == "RADIO_TELEGRAPH_WARNING"));
+    }
+
+    #[test]
+    fn upgrade_vault_strengthens_dual_sun_resilience_and_boosts_capacity() {
+        let mut engine = EpochWorldEngine::new_genesis_zero(0.0);
+
+        let before = engine
+            .settlements_snapshot()
+            .into_iter()
+            .find(|s| s.settlement_id == "east-basin")
+            .unwrap();
+        assert_eq!(before.vault_depth_tier, 3);
+
+        let (_, _, up_events) = engine
+            .apply_command(&CommandPayload::UpgradeVault {
+                settlement_id: "east-basin".to_string(),
+            })
+            .expect("upgrade vault succeeds");
+        assert_eq!(up_events[0].event_code, "VAULT_UPGRADED");
+
+        let after = engine
+            .settlements_snapshot()
+            .into_iter()
+            .find(|s| s.settlement_id == "east-basin")
+            .unwrap();
+        assert_eq!(after.vault_depth_tier, 4);
+        assert_eq!(
+            after.vault_capacity,
+            before.vault_capacity + VAULT_UPGRADE_CAPACITY_BONUS
+        );
+
+        // Dehydrate both east-basin (tier 4) and west-rift (shallow tier 3).
+        engine
+            .apply_command(&CommandPayload::Dehydrate {
+                settlement_id: "east-basin".to_string(),
+                population_ratio: 0.90,
+            })
+            .unwrap();
+        engine
+            .apply_command(&CommandPayload::Dehydrate {
+                settlement_id: "west-rift".to_string(),
+                population_ratio: 0.90,
+            })
+            .unwrap();
+        engine.tick(600.0, &all_sites(stable_sample(0.01, 290.0)));
+
+        // Expose both to a severe 680 K Dual-Sun Zenith wave: tier-4 East Basin vaults survive
+        // intact while shallow tier-3 West Rift vaults take thermal attrition!
+        let mut dual_hot = stable_sample(0.02, 680.0);
+        dual_hot.near_sun_count = 2;
+        dual_hot.flying_star_count = 1;
+        dual_hot.surface_radiative_flux_wm2 = 12_000.0;
+        engine.tick(10.0, &all_sites(dual_hot));
+
+        let post = engine.settlements_snapshot();
+        let east_post = post
+            .iter()
+            .find(|s| s.settlement_id == "east-basin")
+            .unwrap();
+        let west_post = post
+            .iter()
+            .find(|s| s.settlement_id == "west-rift")
+            .unwrap();
+        assert_eq!(east_post.dehydrated_rolls, 10_800);
+        assert!(west_post.dehydrated_rolls < 9_000);
+    }
+
+    #[test]
+    fn ephemeris_forecast_triggers_pivot192_and_orbital_exodus_survives_epoch_wipe() {
+        let mut engine = EpochWorldEngine::new_genesis_zero(0.0);
+        engine.restore_metadata(
+            18,
+            192,
+            GameProgressionLevel::Level2MechanicsAndComputation,
+            true,
+            0.35,
+        );
+
+        // Building Exodus ships before Pivot192 must return ProgressionLocked.
+        let locked = engine
+            .apply_command(&CommandPayload::BuildExodusShips {
+                settlement_id: "east-basin".to_string(),
+                ship_batch: 100,
+            })
+            .unwrap_err();
+        assert!(matches!(locked, EpochEngineError::ProgressionLocked(_)));
+
+        // Validate RunEphemerisForecast bit-width guardrails.
+        assert!(matches!(
+            engine.apply_command(&CommandPayload::RunEphemerisForecast {
+                settlement_id: "east-basin".to_string(),
+                precision_bits: 12,
+            }),
+            Err(EpochEngineError::InvalidCommandParameter(_))
+        ));
+        let (ack_msg, _, _) = engine
+            .apply_command(&CommandPayload::RunEphemerisForecast {
+                settlement_id: "east-basin".to_string(),
+                precision_bits: 64,
+            })
+            .expect("64-bit forecast authorized");
+        assert!(ack_msg.contains("64-bit"));
+
+        // Recording a 64-bit forecast with chaos_divergence_index >= 0.85 organically
+        // advances Level 2 -> Pivot192ChaosUnsolvable and elevates Einstein persona!
+        let forecast = CalendarForecastSnapshot {
+            precision_bits: 64,
+            horizon_days: 30.0,
+            predicted_era: EraClassification::ChaoticEra,
+            predicted_temp_kelvin_curve: vec![290.0; 12],
+            eclipse_blind_spot_risk: false,
+            chaos_divergence_index: 0.94,
+            generated_sim_time_years: 2.5,
+        };
+        let pivot_events = engine.record_calendar_forecast("east-basin", forecast.clone());
+        assert_eq!(
+            engine.progression_level(),
+            GameProgressionLevel::Pivot192ChaosUnsolvable
+        );
+        assert!(pivot_events
+            .iter()
+            .any(|e| e.event_code == "PROGRESSION_PIVOT_192"));
+        assert_eq!(
+            engine.latest_calendar_forecast("east-basin"),
+            Some(forecast)
+        );
+        let east_after_pivot = engine
+            .settlements_snapshot()
+            .into_iter()
+            .find(|s| s.settlement_id == "east-basin")
+            .unwrap();
+        assert_eq!(
+            east_after_pivot.tech_era,
+            CivilizationTechEra::AtomicInformationPendulum
+        );
+        assert_eq!(east_after_pivot.active_sage_persona, "爱因斯坦");
+
+        // Launch 600 starships in Epoch 18 (clamped per batch to 250).
+        let (_, _, b1) = engine
+            .apply_command(&CommandPayload::BuildExodusShips {
+                settlement_id: "east-basin".to_string(),
+                ship_batch: 999, // clamped to 250
+            })
+            .expect("batch 1");
+        assert_eq!(engine.exodus_ships_completed(), 250);
+        assert_eq!(b1[0].event_code, "EXODUS_SHIPYARD_LAUNCH");
+
+        engine
+            .apply_command(&CommandPayload::BuildExodusShips {
+                settlement_id: "east-basin".to_string(),
+                ship_batch: 250,
+            })
+            .expect("batch 2");
+        engine
+            .apply_command(&CommandPayload::BuildExodusShips {
+                settlement_id: "west-rift".to_string(),
+                ship_batch: 100,
+            })
+            .expect("batch 3");
+        assert_eq!(engine.exodus_ships_completed(), 600);
+        assert!(!engine.exodus_fleet_ignited());
+
+        // Premature IgniteExodusFleet before 1,000 ships must be rejected with ProgressionLocked!
+        let premature = engine
+            .apply_command(&CommandPayload::IgniteExodusFleet {
+                settlement_id: "east-basin".to_string(),
+            })
+            .unwrap_err();
+        assert!(matches!(premature, EpochEngineError::ProgressionLocked(_)));
+
+        // Surface civilization wipes and Epoch 19 begins: synchronous-orbit starships MUST SURVIVE!
+        let reborn = engine.begin_next_epoch_after_wipe(0.45);
+        assert_eq!(engine.epoch_id(), 19);
+        assert_eq!(engine.exodus_ships_completed(), 600);
+        assert!(!engine.exodus_fleet_ignited());
+        assert!(reborn.detail.contains("600/1000"));
+
+        // Epoch 19 completes the remaining 400 starships and ignites the 1,000-ship star array!
+        engine
+            .apply_command(&CommandPayload::BuildExodusShips {
+                settlement_id: "east-basin".to_string(),
+                ship_batch: 250,
+            })
+            .expect("batch 4");
+        engine
+            .apply_command(&CommandPayload::BuildExodusShips {
+                settlement_id: "east-basin".to_string(),
+                ship_batch: 250, // caps cleanly at 1000
+            })
+            .expect("batch 5");
+        assert_eq!(engine.exodus_ships_completed(), EXODUS_FLEET_TARGET_SHIPS);
+
+        let (_, _, finale_events) = engine
+            .apply_command(&CommandPayload::IgniteExodusFleet {
+                settlement_id: "east-basin".to_string(),
+            })
+            .expect("1,000-starship ignition succeeds");
+        assert!(engine.exodus_fleet_ignited());
+        assert_eq!(
+            engine.progression_level(),
+            GameProgressionLevel::Exodus30x30StarArray
+        );
+        assert!(finale_events
+            .iter()
+            .any(|e| e.event_code == "EXODUS_1000_SUNS_IGNITION"));
+
+        let east_finale = engine
+            .settlements_snapshot()
+            .into_iter()
+            .find(|s| s.settlement_id == "east-basin")
+            .unwrap();
+        assert_eq!(
+            east_finale.tech_era,
+            CivilizationTechEra::InterstellarExodusShipyard
+        );
+        assert_eq!(east_finale.active_sage_persona, "远征舰队总指挥");
+
+        // Verify restore_exodus_state clamps cleanly and preserves state.
+        let mut restored = EpochWorldEngine::new_genesis_zero(0.0);
+        restored.restore_exodus_state(1500, true);
+        assert_eq!(restored.exodus_ships_completed(), EXODUS_FLEET_TARGET_SHIPS);
+        assert!(restored.exodus_fleet_ignited());
+        assert_eq!(
+            restored.progression_level(),
+            GameProgressionLevel::Exodus30x30StarArray
+        );
     }
 
     #[test]
@@ -1316,9 +2225,8 @@ mod tests {
     fn offline_disconnect_auto_dehydrates_and_watchman_deficit_raises_vault_fire_risk() {
         let mut engine = EpochWorldEngine::new_genesis_zero(0.0);
 
-        let stored_civ =
-            engine.dehydrate_disconnecting_player("wang-miao", Some("west-rift"));
-        assert_eq!(stored_civ, 0);
+        let stored_civ = engine.dehydrate_disconnecting_player("wang-miao", Some("west-rift"));
+        assert_eq!(stored_civ, 1);
         let west = engine
             .settlements_snapshot()
             .into_iter()
@@ -1327,7 +2235,7 @@ mod tests {
         assert_eq!(west.dehydrated_rolls, 1);
         assert_eq!(west.awake_population, 9_999);
 
-        // Dehydrate 100% of East Basin (zero awake watchmen) and expose to elevated heat (350 K)
+        // Dehydrate 100% of East Basin (zero awake watchmen) and expose to elevated heat (355 K)
         // -> vault_fire_risk must rise and eventually trigger blue-green spontaneous combustion!
         engine
             .apply_command(&CommandPayload::Dehydrate {
@@ -1439,7 +2347,11 @@ mod tests {
             GameProgressionLevel::Level2MechanicsAndComputation
         );
         assert!(engine.giant_moon_present());
-        assert_eq!(engine.settlements_snapshot()[0].civ_label, "Civ #192");
+
+        let restored_snaps = engine.settlements_snapshot();
+        assert_eq!(restored_snaps[0].civ_label, "Civ #190");
+        assert_eq!(restored_snaps[1].civ_label, "Civ #191");
+        assert_eq!(restored_snaps[2].civ_label, "Civ #192");
 
         // Awake watchmen drain food and water during Chaotic Era, while Stable Era replenishes them.
         let mut chaotic_mild = stable_sample(1.0, 310.0);
@@ -1454,5 +2366,86 @@ mod tests {
         let recovered = &engine.settlements_snapshot()[0];
         assert!(recovered.food_reserves > drained.food_reserves);
         assert!(recovered.water_reserves > drained.water_reserves);
+    }
+
+    #[test]
+    fn canonical_sage_personas_organic_tech_advancement_and_vault_tier_cap() {
+        assert_eq!(
+            canonical_sage_persona(CivilizationTechEra::BonfireGnomon),
+            "拓荒守夜人"
+        );
+        assert_eq!(
+            canonical_sage_persona(CivilizationTechEra::WarringStatesBronze),
+            "周文王"
+        );
+        assert_eq!(
+            canonical_sage_persona(CivilizationTechEra::EasternHanCelestialSphere),
+            "墨子"
+        );
+        assert_eq!(
+            canonical_sage_persona(CivilizationTechEra::SteamRailParallax),
+            "蒸汽司炉长"
+        );
+        assert_eq!(
+            canonical_sage_persona(CivilizationTechEra::RenaissanceGothicSpire),
+            "哥白尼"
+        );
+        assert_eq!(
+            canonical_sage_persona(CivilizationTechEra::QinEmpireHumanComputer),
+            "冯·诺伊曼"
+        );
+        assert_eq!(
+            canonical_sage_persona(CivilizationTechEra::ModernGlobalNetwork),
+            "全球观星台长"
+        );
+        assert_eq!(
+            canonical_sage_persona(CivilizationTechEra::AtomicInformationPendulum),
+            "爱因斯坦"
+        );
+        assert_eq!(
+            canonical_sage_persona(CivilizationTechEra::InterstellarExodusShipyard),
+            "远征舰队总指挥"
+        );
+
+        // Fresh Genesis Zero restore_metadata(0, 0, ...) preserves Civ #000/#001/#002 distinctly.
+        let mut engine = EpochWorldEngine::new_genesis_zero(0.0);
+        engine.restore_metadata(0, 0, GameProgressionLevel::Level1CosmicStructure, false, 0.0);
+        assert_eq!(engine.global_civ_counter(), 2);
+        let snaps = engine.settlements_snapshot();
+        assert_eq!(snaps[0].civ_number, 0);
+        assert_eq!(snaps[1].civ_number, 1);
+        assert_eq!(snaps[2].civ_number, 2);
+
+        // Organic awake survival advances tech_era up to Level 1 cap (RenaissanceGothicSpire).
+        engine.set_monolith_counts(2, 0);
+        engine.tick(10.0, &all_sites(stable_sample(0.60, 290.0)));
+        let advanced = engine.settlements_snapshot();
+        assert_eq!(
+            advanced[0].tech_era,
+            CivilizationTechEra::RenaissanceGothicSpire
+        );
+        assert_eq!(advanced[0].active_sage_persona, "哥白尼");
+        assert!(!advanced[0].radio_unlocked);
+
+        // UpgradeVault increments tier 3 -> 9 and rejects further upgrades past tier 9.
+        for expected_tier in 4..=MAX_VAULT_DEPTH_TIER {
+            engine
+                .apply_command(&CommandPayload::UpgradeVault {
+                    settlement_id: "east-basin".to_string(),
+                })
+                .expect("vault upgrade succeeds");
+            let east = engine
+                .settlements_snapshot()
+                .into_iter()
+                .find(|s| s.settlement_id == "east-basin")
+                .unwrap();
+            assert_eq!(east.vault_depth_tier, expected_tier);
+        }
+        assert!(matches!(
+            engine.apply_command(&CommandPayload::UpgradeVault {
+                settlement_id: "east-basin".to_string(),
+            }),
+            Err(EpochEngineError::InvalidCommandParameter(_))
+        ));
     }
 }

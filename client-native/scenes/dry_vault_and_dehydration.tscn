@@ -1,10 +1,35 @@
-[gd_scene load_steps=11 format=3]
+[gd_scene load_steps=28 format=3]
 
 [ext_resource type="Script" path="res://scripts/dehydration_controller.gd" id="1_dehy_script"]
+[ext_resource type="Shader" path="res://shaders/shang_bronze_taotie.gdshader" id="2_bronze_shader"]
+[ext_resource type="Shader" path="res://shaders/zhaoge_rammed_earth.gdshader" id="3_earth_shader"]
 
-[sub_resource type="StandardMaterial3D" id="mat_vault_stone"]
-albedo_color = Color(0.24, 0.23, 0.22, 1)
-roughness = 0.92
+[sub_resource type="ShaderMaterial" id="mat_vault_stone"]
+render_priority = 0
+shader = ExtResource("3_earth_shader")
+shader_parameter/surface_variant = 0
+shader_parameter/block_scale = 0.48
+shader_parameter/strata_intensity = 0.68
+shader_parameter/relief_strength = 1.3
+shader_parameter/use_object_space = false
+
+[sub_resource type="ShaderMaterial" id="mat_vermilion_timber"]
+render_priority = 0
+shader = ExtResource("3_earth_shader")
+shader_parameter/surface_variant = 1
+shader_parameter/block_scale = 0.7
+shader_parameter/relief_strength = 1.1
+shader_parameter/use_object_space = true
+
+[sub_resource type="ShaderMaterial" id="mat_shang_bronze"]
+render_priority = 0
+shader = ExtResource("2_bronze_shader")
+shader_parameter/pattern_scale = 1.8
+shader_parameter/taotie_band_freq = 0.95
+shader_parameter/patina_amount = 0.44
+shader_parameter/gold_inlay_amount = 0.56
+shader_parameter/relief_strength = 1.45
+shader_parameter/use_object_space = true
 
 [sub_resource type="StandardMaterial3D" id="mat_leather_roll"]
 albedo_color = Color(0.56, 0.44, 0.31, 1)
@@ -20,19 +45,72 @@ transparency = 1
 roughness = 0.06
 metallic = 0.15
 
-[sub_resource type="CylinderMesh" id="mesh_vault_body"]
+[sub_resource type="BoxMesh" id="mesh_base_platform"]
 material = SubResource("mat_vault_stone")
-top_radius = 4.2
-bottom_radius = 5.4
-height = 11.0
+size = Vector3(14.8, 1.4, 14.8)
+
+[sub_resource type="BoxMesh" id="mesh_terrace_step"]
+material = SubResource("mat_vault_stone")
+size = Vector3(12.6, 1.0, 12.6)
+
+[sub_resource type="BoxMesh" id="mesh_entry_step"]
+material = SubResource("mat_vault_stone")
+size = Vector3(4.8, 0.65, 2.2)
+
+[sub_resource type="BoxMesh" id="mesh_vault_body"]
+material = SubResource("mat_vault_stone")
+size = Vector3(9.4, 7.6, 9.4)
+
+[sub_resource type="CylinderMesh" id="mesh_vault_pillar"]
+material = SubResource("mat_vermilion_timber")
+top_radius = 0.36
+bottom_radius = 0.42
+height = 8.0
 radial_segments = 16
 
+[sub_resource type="BoxMesh" id="mesh_eave_beam"]
+material = SubResource("mat_vermilion_timber")
+size = Vector3(10.8, 0.68, 10.8)
+
+[sub_resource type="BoxMesh" id="mesh_gate_frame"]
+material = SubResource("mat_vermilion_timber")
+size = Vector3(4.1, 4.9, 0.65)
+
+[sub_resource type="BoxMesh" id="mesh_gate_door"]
+material = SubResource("mat_shang_bronze")
+size = Vector3(3.15, 4.25, 0.45)
+
+[sub_resource type="TorusMesh" id="mesh_knocker"]
+material = SubResource("mat_shang_bronze")
+inner_radius = 0.14
+outer_radius = 0.22
+rings = 16
+ring_segments = 8
+
+[sub_resource type="CylinderMesh" id="mesh_lower_eave_roof"]
+material = SubResource("mat_shang_bronze")
+top_radius = 5.4
+bottom_radius = 10.4
+height = 2.1
+radial_segments = 4
+
+[sub_resource type="BoxMesh" id="mesh_mid_neck"]
+material = SubResource("mat_vermilion_timber")
+size = Vector3(7.6, 1.9, 7.6)
+
 [sub_resource type="CylinderMesh" id="mesh_vault_spire"]
-material = SubResource("mat_vault_stone")
-top_radius = 0.35
-bottom_radius = 4.4
-height = 7.5
-radial_segments = 12
+material = SubResource("mat_shang_bronze")
+top_radius = 0.72
+bottom_radius = 8.1
+height = 4.5
+radial_segments = 4
+
+[sub_resource type="CylinderMesh" id="mesh_bronze_finial"]
+material = SubResource("mat_shang_bronze")
+top_radius = 0.08
+bottom_radius = 0.34
+height = 2.1
+radial_segments = 16
 
 [sub_resource type="CylinderMesh" id="mesh_roll"]
 material = SubResource("mat_leather_roll")
@@ -49,21 +127,89 @@ height = 1.8
 [sub_resource type="PlaneMesh" id="mesh_lake"]
 size = Vector2(22, 22)
 
+[sub_resource type="BoxMesh" id="mesh_pool_curb"]
+material = SubResource("mat_vault_stone")
+size = Vector3(23.6, 0.65, 0.85)
+
+[sub_resource type="BoxMesh" id="mesh_lantern_post"]
+material = SubResource("mat_shang_bronze")
+size = Vector3(0.62, 1.65, 0.62)
+
 [node name="DryVaultAndDehydration" type="Node3D"]
 script = ExtResource("1_dehy_script")
 
 [node name="DryVaultSpire" type="Node3D" parent="."]
 
+[node name="BasePlatform" type="MeshInstance3D" parent="DryVaultSpire"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.7, 0)
+mesh = SubResource("mesh_base_platform")
+
+[node name="TerraceStep" type="MeshInstance3D" parent="DryVaultSpire"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.9, 0)
+mesh = SubResource("mesh_terrace_step")
+
+[node name="EntrySteps" type="MeshInstance3D" parent="DryVaultSpire"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.35, 8.2)
+mesh = SubResource("mesh_entry_step")
+
 [node name="VaultTower" type="MeshInstance3D" parent="DryVaultSpire"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 5.5, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 6.2, 0)
 mesh = SubResource("mesh_vault_body")
 
+[node name="PillarNW" type="MeshInstance3D" parent="DryVaultSpire"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.85, 6.2, -4.85)
+mesh = SubResource("mesh_vault_pillar")
+
+[node name="PillarNE" type="MeshInstance3D" parent="DryVaultSpire"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.85, 6.2, -4.85)
+mesh = SubResource("mesh_vault_pillar")
+
+[node name="PillarSW" type="MeshInstance3D" parent="DryVaultSpire"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.85, 6.2, 4.85)
+mesh = SubResource("mesh_vault_pillar")
+
+[node name="PillarSE" type="MeshInstance3D" parent="DryVaultSpire"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.85, 6.2, 4.85)
+mesh = SubResource("mesh_vault_pillar")
+
+[node name="LowerEaveBeam" type="MeshInstance3D" parent="DryVaultSpire"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 9.95, 0)
+mesh = SubResource("mesh_eave_beam")
+
+[node name="GateFrame" type="MeshInstance3D" parent="DryVaultSpire"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4.85, 4.82)
+mesh = SubResource("mesh_gate_frame")
+
+[node name="GateDoor" type="MeshInstance3D" parent="DryVaultSpire"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4.55, 4.98)
+mesh = SubResource("mesh_gate_door")
+
+[node name="KnockerLeft" type="MeshInstance3D" parent="DryVaultSpire"]
+transform = Transform3D(1, 0, 0, 0, 0, -1, 0, 1, 0, -0.58, 4.45, 5.28)
+mesh = SubResource("mesh_knocker")
+
+[node name="KnockerRight" type="MeshInstance3D" parent="DryVaultSpire"]
+transform = Transform3D(1, 0, 0, 0, 0, -1, 0, 1, 0, 0.58, 4.45, 5.28)
+mesh = SubResource("mesh_knocker")
+
+[node name="LowerEaveRoof" type="MeshInstance3D" parent="DryVaultSpire"]
+transform = Transform3D(0.707107, 0, 0.707107, 0, 1, 0, -0.707107, 0, 0.707107, 0, 11.2, 0)
+mesh = SubResource("mesh_lower_eave_roof")
+
+[node name="MidNeckWall" type="MeshInstance3D" parent="DryVaultSpire"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 13.0, 0)
+mesh = SubResource("mesh_mid_neck")
+
 [node name="GothicSpireRoof" type="MeshInstance3D" parent="DryVaultSpire"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 14.75, 0)
+transform = Transform3D(0.707107, 0, 0.707107, 0, 1, 0, -0.707107, 0, 0.707107, 0, 16.05, 0)
 mesh = SubResource("mesh_vault_spire")
 
+[node name="BronzeFinial" type="MeshInstance3D" parent="DryVaultSpire"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 19.1, 0)
+mesh = SubResource("mesh_bronze_finial")
+
 [node name="LeatherRollStacks" type="Node3D" parent="DryVaultSpire"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.2, 0.35, 3.8)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.2, 0.35, 8.2)
 
 [node name="RollA" type="MeshInstance3D" parent="DryVaultSpire/LeatherRollStacks"]
 transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0)
@@ -75,6 +221,18 @@ mesh = SubResource("mesh_roll")
 
 [node name="RollC" type="MeshInstance3D" parent="DryVaultSpire/LeatherRollStacks"]
 transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, 0, 0.44, 0.28)
+mesh = SubResource("mesh_roll")
+
+[node name="RollD" type="MeshInstance3D" parent="DryVaultSpire/LeatherRollStacks"]
+transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, 0, 0, 1.12)
+mesh = SubResource("mesh_roll")
+
+[node name="RollE" type="MeshInstance3D" parent="DryVaultSpire/LeatherRollStacks"]
+transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, 0, 0.44, 0.84)
+mesh = SubResource("mesh_roll")
+
+[node name="RollF" type="MeshInstance3D" parent="DryVaultSpire/LeatherRollStacks"]
+transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, 0, 0.86, 0.56)
 mesh = SubResource("mesh_roll")
 
 [node name="CombustionFireLight" type="OmniLight3D" parent="DryVaultSpire"]
@@ -102,3 +260,35 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14.5, 0.08, 12.0)
 [node name="WaterSurface" type="MeshInstance3D" parent="RehydrationLake"]
 material_override = SubResource("mat_lake_water")
 mesh = SubResource("mesh_lake")
+
+[node name="PoolCurbNorth" type="MeshInstance3D" parent="RehydrationLake"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.24, -11.35)
+mesh = SubResource("mesh_pool_curb")
+
+[node name="PoolCurbSouth" type="MeshInstance3D" parent="RehydrationLake"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.24, 11.35)
+mesh = SubResource("mesh_pool_curb")
+
+[node name="PoolCurbWest" type="MeshInstance3D" parent="RehydrationLake"]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -11.35, 0.24, 0)
+mesh = SubResource("mesh_pool_curb")
+
+[node name="PoolCurbEast" type="MeshInstance3D" parent="RehydrationLake"]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 11.35, 0.24, 0)
+mesh = SubResource("mesh_pool_curb")
+
+[node name="LanternNW" type="MeshInstance3D" parent="RehydrationLake"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -11.35, 0.85, -11.35)
+mesh = SubResource("mesh_lantern_post")
+
+[node name="LanternNE" type="MeshInstance3D" parent="RehydrationLake"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11.35, 0.85, -11.35)
+mesh = SubResource("mesh_lantern_post")
+
+[node name="LanternSW" type="MeshInstance3D" parent="RehydrationLake"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -11.35, 0.85, 11.35)
+mesh = SubResource("mesh_lantern_post")
+
+[node name="LanternSE" type="MeshInstance3D" parent="RehydrationLake"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11.35, 0.85, 11.35)
+mesh = SubResource("mesh_lantern_post")

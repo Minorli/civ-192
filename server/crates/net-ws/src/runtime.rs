@@ -10,13 +10,14 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result};
 use epoch_engine::{EpochEngineError, EpochTickOutcome, EpochWorldEngine, EnvironmentSample};
 use heritage_vault::{
-    ArchivedSeasonSummary, ChronicleRecord, HeritageVault, MonolithRecord, UniverseCheckpoint,
+    ArchivedSeasonSummary, ChronicleRecord, HeritageVault, MonolithRecord, PioneerRecord,
+    UniverseCheckpoint,
 };
 use physics_cns512::{ChaosEngine512, ObserverSite, PhaseSpaceArchiveBlob};
 use protocol_wire::{
-    format_civ_label, AtmosphericSnowPhase, CatastropheKind, CircuitEvalSummary, ClientRole,
-    CommandPayload, EpochEventNotice, EraClassification, GameProgressionLevel,
-    SettlementStateSnapshot, SkyObservationSnapshot, ServerFrame,
+    format_civ_label, AtmosphericSnowPhase, CalendarForecastSnapshot, CatastropheKind,
+    CircuitEvalSummary, ClientRole, CommandPayload, EpochEventNotice, EraClassification,
+    GameProgressionLevel, ServerFrame, SettlementStateSnapshot, SkyObservationSnapshot,
 };
 use serde::Serialize;
 use tokio::sync::{broadcast, Mutex};
@@ -56,6 +57,7 @@ pub struct ServerConfig {
     pub db_path: PathBuf,
     pub static_dir: Option<PathBuf>,
     pub updates_dir: Option<PathBuf>,
+    pub updates_max_mbps: Option<f64>,
     pub seed_override_hex: Option<String>,
 }
 
@@ -66,6 +68,7 @@ impl Default for ServerConfig {
             db_path: PathBuf::from("./data/universe.db"),
             static_dir: None,
             updates_dir: None,
+            updates_max_mbps: None,
             seed_override_hex: None,
         }
     }
@@ -88,6 +91,10 @@ pub struct PublicStatusSnapshot {
     pub giant_moon_present: bool,
     pub time_compression_factor: f64,
     pub exit_portal_active: bool,
+    pub exodus_ships_completed: u16,
+    pub exodus_fleet_ignited: bool,
+    pub discovered_monolith_count: u32,
+    pub unexcavated_monolith_count: u32,
     pub watchers_online: usize,
     pub operators_online: usize,
     pub settlements_alive: usize,
@@ -102,6 +109,7 @@ pub struct PublicChronicleData {
     pub species_memory_baseline: f32,
     pub chronicles: Vec<ChronicleRecord>,
     pub monoliths: Vec<MonolithRecord>,
+    pub pioneers: Vec<PioneerRecord>,
     pub archived_seasons: Vec<ArchivedSeasonSummary>,
 }
 
@@ -120,6 +128,7 @@ struct CachedCommandResult {
     code: String,
     message: String,
     circuit_eval: Option<CircuitEvalSummary>,
+    calendar_forecast: Option<CalendarForecastSnapshot>,
 }
 
 struct UniverseCore {
@@ -162,7 +171,7 @@ impl UniverseCore {
                 longitude_deg: lon,
             };
 
-            let (snap, diag) = self.physics.project_sky(
+            let (mut snap, diag) = self.physics.project_sky(
                 epoch_id,
                 site_civ,
                 &site,
@@ -172,6 +181,11 @@ impl UniverseCore {
                 self.current_time_compression,
                 self.exit_portal_active,
             );
+            snap.exodus_ships_completed = self.epoch.exodus_ships_completed();
+            snap.exodus_fleet_ignited = self.epoch.exodus_fleet_ignited();
+            snap.discovered_monolith_count = self.epoch.discovered_monolith_count();
+            snap.unexcavated_monolith_count = self.epoch.unexcavated_monolith_count();
+            snap.calendar_forecast = self.epoch.latest_calendar_forecast(&snap.settlement_id);
 
             let sample = EnvironmentSample {
                 sim_time_years: snap.sim_time_years,
@@ -200,6 +214,10 @@ impl UniverseCore {
         let giant_moon_present = self.epoch.giant_moon_present();
         let settlements = self.epoch.settlements_snapshot();
         let global_civ = self.epoch.global_civ_counter();
+        let exodus_ships_completed = self.epoch.exodus_ships_completed();
+        let exodus_fleet_ignited = self.epoch.exodus_fleet_ignited();
+        let discovered_monolith_count = self.epoch.discovered_monolith_count();
+        let unexcavated_monolith_count = self.epoch.unexcavated_monolith_count();
 
         for (site_id, snap) in self.latest_skies.iter_mut() {
             snap.epoch_id = epoch_id;
@@ -214,6 +232,11 @@ impl UniverseCore {
             snap.time_compression_factor = self.current_time_compression;
             snap.exit_portal_active = self.exit_portal_active;
             snap.giant_moon_present = giant_moon_present;
+            snap.exodus_ships_completed = exodus_ships_completed;
+            snap.exodus_fleet_ignited = exodus_fleet_ignited;
+            snap.discovered_monolith_count = discovered_monolith_count;
+            snap.unexcavated_monolith_count = unexcavated_monolith_count;
+            snap.calendar_forecast = self.epoch.latest_calendar_forecast(site_id);
         }
     }
 
@@ -230,11 +253,31 @@ impl UniverseCore {
             giant_moon_present: self.epoch.giant_moon_present(),
             species_memory_baseline: self.species_memory_baseline,
             phase_space_blob_json: Some(blob_json),
+            exodus_ships_completed: self.epoch.exodus_ships_completed(),
+            exodus_fleet_ignited: self.epoch.exodus_fleet_ignited(),
         };
         self.vault
             .save_checkpoint(&cp)
             .context("failed to persist UniverseCheckpoint")?;
         Ok(())
+    }
+
+    fn settlement_civ_number(&self, settlement_id: &str) -> u64 {
+        self.epoch
+            .settlements_snapshot()
+            .into_iter()
+            .find(|s| s.settlement_id == settlement_id)
+            .map(|s| s.civ_number)
+            .unwrap_or_else(|| self.epoch.global_civ_counter())
+    }
+
+    fn refresh_monolith_counts(&mut self) {
+        match self.vault.count_monoliths_by_discovery(self.season_id) {
+            Ok((disc, unexc)) => self.epoch.set_monolith_counts(disc, unexc),
+            Err(err) => {
+                error!(error = %err, "Failed to refresh deep-crust monolith discovery counts");
+            }
+        }
     }
 
     fn resolve_settlement_id(&self, requested: Option<&str>) -> String {
@@ -259,6 +302,7 @@ pub struct AppState {
     operators_online: AtomicUsize,
     static_dir: Option<PathBuf>,
     updates_dir: PathBuf,
+    updates_max_mbps: Option<f64>,
 }
 
 impl AppState {
@@ -278,6 +322,7 @@ impl AppState {
             vault,
             resolved_static_dir,
             resolved_updates_dir,
+            config.updates_max_mbps,
             config.seed_override_hex.as_deref(),
         )
     }
@@ -297,6 +342,7 @@ impl AppState {
             vault,
             resolved_static_dir,
             resolved_updates_dir,
+            None,
             seed_override_hex,
         )
     }
@@ -305,6 +351,7 @@ impl AppState {
         vault: HeritageVault,
         static_dir: Option<PathBuf>,
         updates_dir: PathBuf,
+        updates_max_mbps: Option<f64>,
         seed_override_hex: Option<&str>,
     ) -> Result<Arc<Self>> {
         let mut checkpoint = vault
@@ -358,12 +405,20 @@ impl AppState {
         }
 
         let mut epoch = EpochWorldEngine::new_genesis_zero(checkpoint.species_memory_baseline);
+        let (disc_monoliths, unexc_monoliths) = vault
+            .count_monoliths_by_discovery(checkpoint.season_id)
+            .context("failed to count deep-crust monoliths by discovery status")?;
+        epoch.set_monolith_counts(disc_monoliths, unexc_monoliths);
         epoch.restore_metadata(
             checkpoint.epoch_id,
             checkpoint.global_civ_counter,
             checkpoint.progression_level,
             checkpoint.giant_moon_present,
             checkpoint.species_memory_baseline,
+        );
+        epoch.restore_exodus_state(
+            checkpoint.exodus_ships_completed,
+            checkpoint.exodus_fleet_ignited,
         );
 
         let initial_sim_years = physics.sim_time_years();
@@ -391,6 +446,8 @@ impl AppState {
         let (settlement_tx, _) = broadcast::channel(32);
         let (event_tx, _) = broadcast::channel(128);
 
+        let normalized_max_mbps = updates_max_mbps.filter(|&v| v.is_finite() && v > 0.0);
+
         Ok(Arc::new(Self {
             core: Mutex::new(core),
             sky_tx,
@@ -400,6 +457,7 @@ impl AppState {
             operators_online: AtomicUsize::new(0),
             static_dir,
             updates_dir,
+            updates_max_mbps: normalized_max_mbps,
         }))
     }
 
@@ -411,6 +469,11 @@ impl AppState {
     /// Returns the configured directory for locally hosted client update artifacts.
     pub fn updates_dir(&self) -> &Path {
         &self.updates_dir
+    }
+
+    /// Returns the optional bandwidth cap in Mbps for streaming `/updates/*` packages.
+    pub fn updates_max_mbps(&self) -> Option<f64> {
+        self.updates_max_mbps
     }
 
     /// Spawns the authoritative 10 Hz (`100 ms`) Tokio universe simulation loop.
@@ -503,6 +566,7 @@ impl AppState {
 
                 core.species_memory_baseline = new_baseline;
                 let reborn_event = core.epoch.begin_next_epoch_after_wipe(new_baseline);
+                core.refresh_monolith_counts();
                 core.epoch_start_sim_years = core.physics.sim_time_years();
                 core.idempotency_cache.clear();
                 core.current_era = EraClassification::StableEra;
@@ -523,6 +587,7 @@ impl AppState {
                     epoch_id = core.epoch.epoch_id(),
                     civ = %format_civ_label(core.epoch.global_civ_counter()),
                     baseline = new_baseline,
+                    exodus_ships = core.epoch.exodus_ships_completed(),
                     "Epoch Wipe completed; orbital continuity preserved"
                 );
                 events_to_broadcast.push(reborn_event);
@@ -610,15 +675,16 @@ impl AppState {
     ) -> HandshakeBundle {
         let core = self.core.lock().await;
         let current_epoch_id = core.epoch.epoch_id();
-        let current_civ = core.epoch.global_civ_counter();
         let resolved_settlement_id = core.resolve_settlement_id(requested_settlement);
+        let current_civ = core.settlement_civ_number(&resolved_settlement_id);
+        let clean_handle = player_handle.map(str::trim).filter(|h| !h.is_empty());
 
         let epoch_wiped_since_client = last_known_epoch_id
             .map(|last| current_epoch_id > last)
             .unwrap_or(false);
 
         let wakeup_chronicle_log = if role == ClientRole::SettlementOperator {
-            if let Some(handle) = player_handle.map(str::trim).filter(|h| !h.is_empty()) {
+            if let Some(handle) = clean_handle {
                 match core.vault.rehydrate_returning_player(
                     core.season_id,
                     handle,
@@ -642,6 +708,25 @@ impl AppState {
             None
         };
 
+        let pioneer_greeting = if let Some(handle) = clean_handle {
+            match core
+                .vault
+                .lookup_pioneer_greeting(core.season_id, handle, current_civ)
+            {
+                Ok(greeting) => greeting,
+                Err(err) => {
+                    error!(
+                        error = %err,
+                        player_handle = handle,
+                        "Failed to query pioneer Hall of Fame greeting"
+                    );
+                    None
+                }
+            }
+        } else {
+            None
+        };
+
         let welcome = ServerFrame::ServerWelcome {
             protocol_version: protocol_wire::PROTOCOL_VERSION_V1,
             assigned_role: role,
@@ -653,6 +738,9 @@ impl AppState {
             progression_level: core.epoch.progression_level(),
             giant_moon_present: core.epoch.giant_moon_present(),
             heartbeat_interval_secs: protocol_wire::HEARTBEAT_INTERVAL_SECS,
+            pioneer_greeting,
+            exodus_ships_completed: core.epoch.exodus_ships_completed(),
+            exodus_fleet_ignited: core.epoch.exodus_fleet_ignited(),
         };
 
         let settlements_frame = ServerFrame::SettlementUpdate {
@@ -676,15 +764,18 @@ impl AppState {
     }
 
     /// Executes an authenticated `SettlementOperator` command with idempotency protection,
-    /// persisting engraved monoliths, coupling physical micro-perturbations into the 512-bit
-    /// integrator, and broadcasting emitted chronicle events.
+    /// persisting engraved/excavated monoliths, Pioneer Hall of Fame milestones, surface
+    /// ephemeris forecasts, Exodus shipyard progress, and physical micro-perturbations.
     pub async fn execute_operator_command(
         &self,
         client_seq: u64,
         idempotency_key: &str,
+        player_handle: Option<&str>,
         payload: CommandPayload,
     ) -> ServerFrame {
-        let (ack, settlement_update, broadcast_events) = {
+        let clean_handle = player_handle.map(str::trim).filter(|h| !h.is_empty());
+
+        let (ack, sky_update, settlement_update, broadcast_events) = {
             let mut core = self.core.lock().await;
 
             let clean_key = idempotency_key.trim();
@@ -696,16 +787,132 @@ impl AppState {
                         code: cached.code,
                         message: cached.message,
                         circuit_eval: cached.circuit_eval,
+                        calendar_forecast: cached.calendar_forecast,
                     };
                 }
             }
 
-            let result = core.epoch.apply_command(&payload);
-            match result {
-                Ok((message, circuit_eval, events)) => {
-                    let season_id = core.season_id;
+            let season_id = core.season_id;
+            let prev_progression = core.epoch.progression_level();
 
-                    match &payload {
+            // Pre-resolve ExcavateMonolith against SQLite crust records before mutating epoch state.
+            let effective_payload = match &payload {
+                CommandPayload::ExcavateMonolith {
+                    settlement_id,
+                    monolith_id,
+                } => {
+                    let monoliths = match core.vault.list_monoliths(season_id) {
+                        Ok(list) => list,
+                        Err(err) => {
+                            error!(error = %err, "Failed to query monoliths for excavation");
+                            return ServerFrame::CommandAck {
+                                client_seq,
+                                accepted: false,
+                                code: "ERR_VAULT_READ".to_string(),
+                                message: format!("Failed to query monoliths: {err}"),
+                                circuit_eval: None,
+                                calendar_forecast: None,
+                            };
+                        }
+                    };
+
+                    let resolved_id = if *monolith_id > 0
+                        && monoliths.iter().any(|m| {
+                            m.id == *monolith_id
+                                && !m.discovered_in_current_epoch
+                                && m.weathering_integrity > 0.0
+                        }) {
+                        Some(*monolith_id)
+                    } else {
+                        monoliths
+                            .iter()
+                            .filter(|m| {
+                                !m.discovered_in_current_epoch && m.weathering_integrity > 0.0
+                            })
+                            .min_by_key(|m| m.id)
+                            .map(|m| m.id)
+                    };
+
+                    let Some(target_monolith_id) = resolved_id else {
+                        let code = "ERR_NO_UNEXCAVATED_MONOLITH".to_string();
+                        let message = "当前地壳暂无待发掘的远古石碑".to_string();
+                        if !clean_key.is_empty() {
+                            if core.idempotency_cache.len() >= MAX_IDEMPOTENCY_CACHE_LEN {
+                                core.idempotency_cache.clear();
+                            }
+                            core.idempotency_cache.insert(
+                                clean_key.to_string(),
+                                CachedCommandResult {
+                                    accepted: false,
+                                    code: code.clone(),
+                                    message: message.clone(),
+                                    circuit_eval: None,
+                                    calendar_forecast: None,
+                                },
+                            );
+                        }
+                        return ServerFrame::CommandAck {
+                            client_seq,
+                            accepted: false,
+                            code,
+                            message,
+                            circuit_eval: None,
+                            calendar_forecast: None,
+                        };
+                    };
+
+                    // Ensure the settlement is eligible before mutating SQLite monolith discovery state.
+                    let settlement_eligible = core
+                        .epoch
+                        .settlements_snapshot()
+                        .into_iter()
+                        .find(|s| &s.settlement_id == settlement_id)
+                        .map(|s| s.alive && s.awake_population > 0)
+                        .unwrap_or(false);
+
+                    if settlement_eligible {
+                        match core.vault.excavate_monolith(target_monolith_id) {
+                            Ok(true) => {}
+                            Ok(false) => {
+                                return ServerFrame::CommandAck {
+                                    client_seq,
+                                    accepted: false,
+                                    code: "ERR_NO_UNEXCAVATED_MONOLITH".to_string(),
+                                    message: "当前地壳暂无待发掘的远古石碑".to_string(),
+                                    circuit_eval: None,
+                                    calendar_forecast: None,
+                                };
+                            }
+                            Err(err) => {
+                                error!(error = %err, "Failed to mark monolith excavated in vault");
+                                return ServerFrame::CommandAck {
+                                    client_seq,
+                                    accepted: false,
+                                    code: "ERR_VAULT_WRITE".to_string(),
+                                    message: format!("Failed to excavate monolith: {err}"),
+                                    circuit_eval: None,
+                                    calendar_forecast: None,
+                                };
+                            }
+                        }
+                    }
+
+                    CommandPayload::ExcavateMonolith {
+                        settlement_id: settlement_id.clone(),
+                        monolith_id: target_monolith_id,
+                    }
+                }
+                _ => payload.clone(),
+            };
+
+            let result = core.epoch.apply_command(&effective_payload);
+            match result {
+                Ok((message, circuit_eval, mut events)) => {
+                    let mut calendar_forecast: Option<CalendarForecastSnapshot> = None;
+                    let mut needs_sky_broadcast = false;
+                    let mut needs_checkpoint_save = false;
+
+                    match &effective_payload {
                         CommandPayload::EngraveMonolith {
                             settlement_id,
                             stratum_tier,
@@ -714,13 +921,7 @@ impl AppState {
                             coords_lat_deg,
                             coords_lon_deg,
                         } => {
-                            let origin_civ = core
-                                .epoch
-                                .settlements_snapshot()
-                                .into_iter()
-                                .find(|s| &s.settlement_id == settlement_id)
-                                .map(|s| s.civ_number)
-                                .unwrap_or_else(|| core.epoch.global_civ_counter());
+                            let origin_civ = core.settlement_civ_number(settlement_id);
 
                             if let Err(err) = core.vault.engrave_monolith(
                                 season_id,
@@ -739,8 +940,138 @@ impl AppState {
                                     code: "ERR_VAULT_WRITE".to_string(),
                                     message: format!("Failed to persist monolith: {err}"),
                                     circuit_eval: None,
+                                    calendar_forecast: None,
                                 };
                             }
+                            core.refresh_monolith_counts();
+                            if let Some(handle) = clean_handle {
+                                if let Err(err) = core.vault.record_pioneer_achievement(
+                                    season_id,
+                                    handle,
+                                    "深层碑林铭刻先驱",
+                                    "MONOLITH_ENGRAVER",
+                                    origin_civ,
+                                ) {
+                                    error!(error = %err, "Failed to record monolith engraver pioneer");
+                                }
+                            }
+                            needs_sky_broadcast = true;
+                        }
+                        CommandPayload::ExcavateMonolith { settlement_id, .. } => {
+                            let origin_civ = core.settlement_civ_number(settlement_id);
+                            core.refresh_monolith_counts();
+                            if let Some(handle) = clean_handle {
+                                if let Err(err) = core.vault.record_pioneer_achievement(
+                                    season_id,
+                                    handle,
+                                    "远古地壳碑林破译者",
+                                    "MONOLITH_EXCAVATOR",
+                                    origin_civ,
+                                ) {
+                                    error!(error = %err, "Failed to record monolith excavator pioneer");
+                                }
+                            }
+                            needs_sky_broadcast = true;
+                        }
+                        CommandPayload::RunEphemerisForecast {
+                            settlement_id,
+                            precision_bits,
+                        } => {
+                            let origin_civ = core.settlement_civ_number(settlement_id);
+                            let site = core
+                                .epoch
+                                .observer_sites()
+                                .into_iter()
+                                .find(|(id, _, _)| id == settlement_id)
+                                .map(|(id, lat, lon)| ObserverSite {
+                                    settlement_id: id,
+                                    latitude_deg: lat,
+                                    longitude_deg: lon,
+                                })
+                                .unwrap_or_else(|| ObserverSite {
+                                    settlement_id: settlement_id.clone(),
+                                    latitude_deg: 34.2,
+                                    longitude_deg: 108.9,
+                                });
+
+                            let prior = core.epoch.latest_calendar_forecast(settlement_id);
+                            let forecast = core.physics.compile_surface_ephemeris_forecast(
+                                &site,
+                                *precision_bits,
+                                prior.as_ref(),
+                            );
+                            let extra_events = core
+                                .epoch
+                                .record_calendar_forecast(settlement_id, forecast.clone());
+                            let pivot_unlocked = extra_events
+                                .iter()
+                                .any(|e| e.event_code == "PROGRESSION_PIVOT_192")
+                                || (prev_progression
+                                    < GameProgressionLevel::Pivot192ChaosUnsolvable
+                                    && core.epoch.progression_level()
+                                        >= GameProgressionLevel::Pivot192ChaosUnsolvable);
+
+                            if pivot_unlocked {
+                                if let Some(handle) = clean_handle {
+                                    if let Err(err) = core.vault.record_pioneer_achievement(
+                                        season_id,
+                                        handle,
+                                        "第192号三体混沌证伪先贤",
+                                        "PIVOT_192_CHAOS_PROOF",
+                                        origin_civ,
+                                    ) {
+                                        error!(error = %err, "Failed to record Pivot #192 pioneer");
+                                    }
+                                }
+                                needs_checkpoint_save = true;
+                            }
+
+                            events.extend(extra_events);
+                            calendar_forecast = Some(forecast);
+                            needs_sky_broadcast = true;
+                        }
+                        CommandPayload::BuildExodusShips { settlement_id, .. } => {
+                            let origin_civ = core.settlement_civ_number(settlement_id);
+                            if let Err(err) = core.vault.save_exodus_progress(
+                                core.epoch.exodus_ships_completed(),
+                                core.epoch.exodus_fleet_ignited(),
+                            ) {
+                                error!(error = %err, "Failed to persist Exodus shipyard progress");
+                            }
+                            if let Some(handle) = clean_handle {
+                                if let Err(err) = core.vault.record_pioneer_achievement(
+                                    season_id,
+                                    handle,
+                                    "同步轨道远征造舰师",
+                                    "EXODUS_SHIPBUILDER",
+                                    origin_civ,
+                                ) {
+                                    error!(error = %err, "Failed to record Exodus shipbuilder pioneer");
+                                }
+                            }
+                            needs_sky_broadcast = true;
+                        }
+                        CommandPayload::IgniteExodusFleet { settlement_id } => {
+                            let origin_civ = core.settlement_civ_number(settlement_id);
+                            if let Err(err) = core.vault.save_exodus_progress(
+                                core.epoch.exodus_ships_completed(),
+                                core.epoch.exodus_fleet_ignited(),
+                            ) {
+                                error!(error = %err, "Failed to persist Exodus fleet ignition");
+                            }
+                            if let Some(handle) = clean_handle {
+                                if let Err(err) = core.vault.record_pioneer_achievement(
+                                    season_id,
+                                    handle,
+                                    "千舰正方形星阵远征领航员",
+                                    "EXODUS_FLEET_NAVIGATOR",
+                                    origin_civ,
+                                ) {
+                                    error!(error = %err, "Failed to record Exodus fleet navigator pioneer");
+                                }
+                            }
+                            needs_checkpoint_save = true;
+                            needs_sky_broadcast = true;
                         }
                         CommandPayload::MicroPerturbation {
                             kind,
@@ -751,7 +1082,12 @@ impl AppState {
                         }
                         CommandPayload::Dehydrate { .. }
                         | CommandPayload::Rehydrate { .. }
-                        | CommandPayload::CommitCircuit { .. } => {}
+                        | CommandPayload::CommitCircuit { .. }
+                        | CommandPayload::UpgradeVault { .. } => {}
+                    }
+
+                    if core.epoch.progression_level() != prev_progression {
+                        needs_checkpoint_save = true;
                     }
 
                     for ev in &events {
@@ -759,6 +1095,19 @@ impl AppState {
                             error!(error = %err, "Failed to append command chronicle event");
                         }
                     }
+
+                    if needs_checkpoint_save {
+                        if let Err(err) = core.save_current_checkpoint() {
+                            error!(error = %err, "Failed to persist checkpoint after progression/Exodus command");
+                        }
+                    }
+
+                    let sky_update = if needs_sky_broadcast {
+                        core.sync_sky_metadata();
+                        Some(Arc::new(core.latest_skies.clone()))
+                    } else {
+                        None
+                    };
 
                     if !clean_key.is_empty() {
                         if core.idempotency_cache.len() >= MAX_IDEMPOTENCY_CACHE_LEN {
@@ -771,6 +1120,7 @@ impl AppState {
                                 code: "OK".to_string(),
                                 message: message.clone(),
                                 circuit_eval: circuit_eval.clone(),
+                                calendar_forecast: calendar_forecast.clone(),
                             },
                         );
                     }
@@ -781,6 +1131,7 @@ impl AppState {
                         code: "OK".to_string(),
                         message,
                         circuit_eval,
+                        calendar_forecast,
                     };
 
                     let settlement_update = Arc::new(ServerFrame::SettlementUpdate {
@@ -788,7 +1139,7 @@ impl AppState {
                         settlements: core.epoch.settlements_snapshot(),
                     });
 
-                    (ack, Some(settlement_update), events)
+                    (ack, sky_update, Some(settlement_update), events)
                 }
                 Err(err) => {
                     let code = map_engine_error_code(&err).to_string();
@@ -804,6 +1155,7 @@ impl AppState {
                                 code: code.clone(),
                                 message: message.clone(),
                                 circuit_eval: None,
+                                calendar_forecast: None,
                             },
                         );
                     }
@@ -814,12 +1166,16 @@ impl AppState {
                         code,
                         message,
                         circuit_eval: None,
+                        calendar_forecast: None,
                     };
-                    (ack, None, Vec::new())
+                    (ack, None, None, Vec::new())
                 }
             }
         };
 
+        if let Some(sky_map) = sky_update {
+            let _ = self.sky_tx.send(sky_map);
+        }
         if let Some(frame) = settlement_update {
             let _ = self.settlement_tx.send(frame);
         }
@@ -902,6 +1258,10 @@ impl AppState {
             giant_moon_present: core.epoch.giant_moon_present(),
             time_compression_factor: core.current_time_compression,
             exit_portal_active: core.exit_portal_active,
+            exodus_ships_completed: core.epoch.exodus_ships_completed(),
+            exodus_fleet_ignited: core.epoch.exodus_fleet_ignited(),
+            discovered_monolith_count: core.epoch.discovered_monolith_count(),
+            unexcavated_monolith_count: core.epoch.unexcavated_monolith_count(),
             watchers_online: self.watchers_online.load(Ordering::Relaxed),
             operators_online: self.operators_online.load(Ordering::Relaxed),
             settlements_alive,
@@ -910,7 +1270,8 @@ impl AppState {
         }
     }
 
-    /// Reads the public chronicle, monolith strata, and archived season summaries from SQLite.
+    /// Reads the public chronicle, monolith strata, pioneer Hall of Fame, and archived
+    /// season summaries from SQLite.
     pub async fn public_chronicle(&self, limit: usize) -> Result<PublicChronicleData> {
         let core = self.core.lock().await;
         let season_id = core.season_id;
@@ -922,6 +1283,10 @@ impl AppState {
             .vault
             .list_monoliths(season_id)
             .context("failed to query monoliths")?;
+        let pioneers = core
+            .vault
+            .list_pioneers(season_id)
+            .context("failed to query pioneer Hall of Fame")?;
         let archived_seasons = core
             .vault
             .list_archived_seasons()
@@ -932,6 +1297,7 @@ impl AppState {
             species_memory_baseline: core.species_memory_baseline,
             chronicles,
             monoliths,
+            pioneers,
             archived_seasons,
         })
     }
@@ -996,5 +1362,6 @@ fn map_engine_error_code(err: &EpochEngineError) -> &'static str {
         EpochEngineError::InsufficientWaterReserves { .. } => "ERR_INSUFFICIENT_WATER",
         EpochEngineError::InvalidCircuitNetlist(_) => "ERR_INVALID_CIRCUIT",
         EpochEngineError::InvalidCommandParameter(_) => "ERR_INVALID_PARAMETER",
+        EpochEngineError::ProgressionLocked(_) => "ERR_PROGRESSION_LOCKED",
     }
 }

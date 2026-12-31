@@ -83,6 +83,7 @@ struct ApiChronicleEntry {
 #[derive(Debug, Serialize)]
 struct ApiMonolithEntry {
     id: String,
+    numeric_id: i64,
     monolith_id: i64,
     civ_number: u64,
     origin_civ_number: u64,
@@ -101,11 +102,26 @@ struct ApiMonolithEntry {
 }
 
 #[derive(Debug, Serialize)]
+struct ApiPioneerEntry {
+    player_handle: String,
+    honor_title: String,
+    title: String,
+    achievement_code: String,
+    milestone: String,
+    origin_civ_number: u64,
+    civ_number: u64,
+    civ_label: String,
+    contributions_count: u64,
+    recorded_at_utc: String,
+}
+
+#[derive(Debug, Serialize)]
 struct ApiChroniclePayload {
     season_id: u64,
     species_memory_baseline: f32,
     chronicles: Vec<ApiChronicleEntry>,
     monoliths: Vec<ApiMonolithEntry>,
+    pioneers: Vec<ApiPioneerEntry>,
     archived_seasons: Vec<ArchivedSeasonSummary>,
 }
 
@@ -136,6 +152,7 @@ async fn handle_api_chronicle(State(state): State<Arc<AppState>>) -> Response {
                     let weathering = (1.0 - m.weathering_integrity).clamp(0.0, 1.0);
                     ApiMonolithEntry {
                         id: m.id.to_string(),
+                        numeric_id: m.id,
                         monolith_id: m.id,
                         civ_number: m.origin_civ_number,
                         origin_civ_number: m.origin_civ_number,
@@ -155,11 +172,29 @@ async fn handle_api_chronicle(State(state): State<Arc<AppState>>) -> Response {
                 })
                 .collect();
 
+            let pioneers = data
+                .pioneers
+                .into_iter()
+                .map(|p| ApiPioneerEntry {
+                    player_handle: p.player_handle,
+                    title: p.honor_title.clone(),
+                    honor_title: p.honor_title,
+                    milestone: p.achievement_code.clone(),
+                    achievement_code: p.achievement_code,
+                    civ_number: p.origin_civ_number,
+                    origin_civ_number: p.origin_civ_number,
+                    civ_label: format_civ_label(p.origin_civ_number),
+                    contributions_count: p.contributions_count,
+                    recorded_at_utc: p.recorded_at_utc,
+                })
+                .collect();
+
             Json(ApiChroniclePayload {
                 season_id: data.season_id,
                 species_memory_baseline: data.species_memory_baseline,
                 chronicles,
                 monoliths,
+                pioneers,
                 archived_seasons: data.archived_seasons,
             })
             .into_response()
@@ -296,18 +331,36 @@ async fn handle_local_update_asset(
     };
     let file_len = metadata.len();
     let mime = update_mime_type(&clean_rel_str);
+    let max_bytes_per_sec = state
+        .updates_max_mbps()
+        .map(|mbps| mbps * 1_000_000.0 / 8.0);
 
-    let body_stream = stream::unfold(file, |mut f| async move {
-        let mut buf = vec![0u8; UPDATE_STREAM_CHUNK_BYTES];
-        match f.read(&mut buf).await {
-            Ok(0) => None,
-            Ok(n) => {
-                buf.truncate(n);
-                Some((Ok::<Vec<u8>, std::io::Error>(buf), f))
+    let stream_state = (file, max_bytes_per_sec, tokio::time::Instant::now());
+    let body_stream = stream::unfold(
+        stream_state,
+        |(mut f, rate_bps, mut next_allowed)| async move {
+            let mut buf = vec![0u8; UPDATE_STREAM_CHUNK_BYTES];
+            match f.read(&mut buf).await {
+                Ok(0) => None,
+                Ok(n) => {
+                    buf.truncate(n);
+                    if let Some(bps) = rate_bps {
+                        let now = tokio::time::Instant::now();
+                        if next_allowed > now {
+                            tokio::time::sleep(next_allowed - now).await;
+                        }
+                        let chunk_delay = Duration::from_secs_f64((n as f64) / bps);
+                        next_allowed = tokio::time::Instant::now() + chunk_delay;
+                    }
+                    Some((
+                        Ok::<Vec<u8>, std::io::Error>(buf),
+                        (f, rate_bps, next_allowed),
+                    ))
+                }
+                Err(err) => Some((Err(err), (f, rate_bps, next_allowed))),
             }
-            Err(err) => Some((Err(err), f)),
-        }
-    });
+        },
+    );
 
     let mut resp = Response::new(Body::from_stream(body_stream));
     *resp.status_mut() = StatusCode::OK;
@@ -585,10 +638,16 @@ async fn serve_ws_connection(socket: WebSocket, state: Arc<AppState>) {
                                             code: "ERR_READ_ONLY_ROLE".to_string(),
                                             message: "OBSERVATORY_WATCHER sessions are read-only; reconnect as SETTLEMENT_OPERATOR to issue commands.".to_string(),
                                             circuit_eval: None,
+                                            calendar_forecast: None,
                                         }
                                     } else {
                                         state
-                                            .execute_operator_command(client_seq, &idempotency_key, payload)
+                                            .execute_operator_command(
+                                                client_seq,
+                                                &idempotency_key,
+                                                session.player_handle.as_deref(),
+                                                payload,
+                                            )
                                             .await
                                     };
                                     if !send_binary_frame(&mut sender, &ack).await {

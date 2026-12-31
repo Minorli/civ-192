@@ -28,6 +28,8 @@ CREATE TABLE IF NOT EXISTS universe_checkpoint (
     species_memory_baseline REAL NOT NULL DEFAULT 0.0
         CHECK (species_memory_baseline >= 0.0 AND species_memory_baseline <= 1.0),
     phase_space_blob_json TEXT,
+    exodus_ships_completed INTEGER NOT NULL DEFAULT 0,
+    exodus_fleet_ignited INTEGER NOT NULL DEFAULT 0,
     updated_at_utc TEXT NOT NULL
 );
 
@@ -105,18 +107,68 @@ CREATE TABLE IF NOT EXISTS archived_seasons (
     archive_file TEXT NOT NULL,
     archived_at_utc TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS pioneer_hall_of_fame (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    season_id INTEGER NOT NULL,
+    player_handle TEXT NOT NULL,
+    honor_title TEXT NOT NULL,
+    achievement_code TEXT NOT NULL,
+    origin_civ_number INTEGER NOT NULL,
+    contributions_count INTEGER NOT NULL DEFAULT 1,
+    recorded_at_utc TEXT NOT NULL,
+    UNIQUE (season_id, player_handle)
+);
+
+CREATE INDEX IF NOT EXISTS idx_pioneers_season
+    ON pioneer_hall_of_fame (season_id, contributions_count DESC, origin_civ_number ASC, id ASC);
 "#;
+
+/// Non-destructive idempotent migrations upgrading v0.1.0 databases to v0.2.0.
+fn migrate_universe_checkpoint(conn: &Connection) -> Result<(), VaultError> {
+    let existing_columns: Vec<String> = {
+        let mut stmt = conn.prepare("PRAGMA table_info(universe_checkpoint)")?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(1))?;
+        rows.collect::<Result<Vec<_>, _>>()?
+    };
+
+    if !existing_columns
+        .iter()
+        .any(|col| col == "exodus_ships_completed")
+    {
+        conn.execute(
+            "ALTER TABLE universe_checkpoint
+             ADD COLUMN exodus_ships_completed INTEGER NOT NULL DEFAULT 0",
+            [],
+        )?;
+    }
+
+    if !existing_columns
+        .iter()
+        .any(|col| col == "exodus_fleet_ignited")
+    {
+        conn.execute(
+            "ALTER TABLE universe_checkpoint
+             ADD COLUMN exodus_fleet_ignited INTEGER NOT NULL DEFAULT 0",
+            [],
+        )?;
+    }
+
+    Ok(())
+}
 
 pub fn init_database(conn: &Connection) -> Result<(), VaultError> {
     conn.execute_batch(PRAGMAS_SQL)?;
     conn.execute_batch(SCHEMA_SQL)?;
+    migrate_universe_checkpoint(conn)?;
 
     let now = now_utc_rfc3339();
     conn.execute(
         "INSERT OR IGNORE INTO universe_checkpoint (
             id, season_id, epoch_id, global_civ_counter, progression_level,
-            giant_moon_present, species_memory_baseline, phase_space_blob_json, updated_at_utc
-        ) VALUES (1, 1, 0, 0, ?1, 0, 0.0, NULL, ?2)",
+            giant_moon_present, species_memory_baseline, phase_space_blob_json,
+            exodus_ships_completed, exodus_fleet_ignited, updated_at_utc
+        ) VALUES (1, 1, 0, 0, ?1, 0, 0.0, NULL, 0, 0, ?2)",
         rusqlite::params![
             progression_level_to_str(GameProgressionLevel::Level1CosmicStructure),
             now

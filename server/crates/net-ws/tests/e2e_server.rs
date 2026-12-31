@@ -24,7 +24,8 @@ use futures_util::{SinkExt, StreamExt};
 use net_ws::{build_router, run_admin_reset, AdminResetArgs, AppState, ServerConfig};
 use protocol_wire::{
     decode_server_frame, encode_client_frame, ClientFrame, ClientRole, CommandPayload,
-    LogicGateKind, LogicGateSpec, PerturbationKind, ServerFrame, SignalRef, PROTOCOL_VERSION_V1,
+    GameProgressionLevel, LogicGateKind, LogicGateSpec, PerturbationKind, ServerFrame, SignalRef,
+    PROTOCOL_VERSION_V1,
 };
 use serde_json::Value;
 use tokio::net::TcpListener;
@@ -185,6 +186,7 @@ async fn e2e_http_endpoints_and_static_mime_serving() {
             db_path: db_path.clone(),
             static_dir: Some(static_dir.clone()),
             updates_dir: None,
+            updates_max_mbps: None,
             seed_override_hex: Some(DETERMINISTIC_SEED.to_string()),
         },
         false,
@@ -233,7 +235,7 @@ async fn e2e_http_endpoints_and_static_mime_serving() {
         );
     }
 
-    // 2. GET /api/status (Genesis Zero Civ #000 + Fog of Astrophysics).
+    // 2. GET /api/status (Genesis Zero parallel Civ #000/#001/#002 + Fog of Astrophysics).
     let status_res = client
         .get(srv.http_url("/api/status"))
         .send()
@@ -245,12 +247,23 @@ async fn e2e_http_endpoints_and_static_mime_serving() {
     let status: Value = serde_json::from_str(&status_raw).expect("parse status json");
     assert_eq!(status["season_id"], 1);
     assert_eq!(status["epoch_id"], 0);
-    assert_eq!(status["civ_number"], 0);
-    assert_eq!(status["current_civ_label"], "Civ #000");
-    assert_eq!(status["civ_label"], "Civ #000");
+    assert_eq!(status["civ_number"], 2);
+    assert_eq!(status["current_civ_label"], "Civ #002");
+    assert_eq!(status["civ_label"], "Civ #002");
     assert_eq!(status["progression_level"], "LEVEL1_COSMIC_STRUCTURE");
     assert_eq!(status["settlements_alive"], 3);
-    assert_eq!(status["settlements"].as_array().unwrap().len(), 3);
+    let settlements = status["settlements"].as_array().unwrap();
+    assert_eq!(settlements.len(), 3);
+    assert_eq!(settlements[0]["civ_number"], 0);
+    assert_eq!(settlements[0]["civ_label"], "Civ #000");
+    assert_eq!(settlements[1]["civ_number"], 1);
+    assert_eq!(settlements[1]["civ_label"], "Civ #001");
+    assert_eq!(settlements[2]["civ_number"], 2);
+    assert_eq!(settlements[2]["civ_label"], "Civ #002");
+    assert_eq!(status["exodus_ships_completed"], 0);
+    assert_eq!(status["exodus_fleet_ignited"], false);
+    assert_eq!(status["discovered_monolith_count"], 0);
+    assert_eq!(status["unexcavated_monolith_count"], 0);
     assert!(status["time_compression_factor"].as_f64().unwrap() >= 1.0);
     assert_eq!(status["exit_portal_active"], false);
 
@@ -267,6 +280,7 @@ async fn e2e_http_endpoints_and_static_mime_serving() {
     assert_eq!(chron["season_id"], 1);
     assert_eq!(chron["chronicles"].as_array().unwrap().len(), 0);
     assert_eq!(chron["monoliths"].as_array().unwrap().len(), 0);
+    assert_eq!(chron["pioneers"].as_array().unwrap().len(), 0);
     assert_eq!(chron["archived_seasons"].as_array().unwrap().len(), 0);
 
     // 4. GET /api/version.
@@ -308,6 +322,7 @@ async fn e2e_watcher_receives_10hz_sky_zero_leak_and_rejects_write_commands() {
             db_path: tmp_dir.join("universe.db"),
             static_dir: None,
             updates_dir: None,
+            updates_max_mbps: None,
             seed_override_hex: Some(DETERMINISTIC_SEED.to_string()),
         },
         true,
@@ -330,7 +345,7 @@ async fn e2e_watcher_receives_10hz_sky_zero_leak_and_rejects_write_commands() {
     )
     .await;
 
-    // Expect ServerWelcome first.
+    // Expect ServerWelcome first (`west-rift` is distinct parallel Civ #001 in Epoch 0).
     match recv_next_server_frame(&mut ws).await {
         ServerFrame::ServerWelcome {
             protocol_version,
@@ -340,15 +355,19 @@ async fn e2e_watcher_receives_10hz_sky_zero_leak_and_rejects_write_commands() {
             current_civ_label,
             epoch_wiped_since_client,
             heartbeat_interval_secs,
+            exodus_ships_completed,
+            exodus_fleet_ignited,
             ..
         } => {
             assert_eq!(protocol_version, PROTOCOL_VERSION_V1);
             assert_eq!(assigned_role, ClientRole::ObservatoryWatcher);
             assert_eq!(season_id, 1);
             assert_eq!(epoch_id, 0);
-            assert_eq!(current_civ_label, "Civ #000");
+            assert_eq!(current_civ_label, "Civ #001");
             assert!(!epoch_wiped_since_client);
             assert_eq!(heartbeat_interval_secs, 15);
+            assert_eq!(exodus_ships_completed, 0);
+            assert!(!exodus_fleet_ignited);
         }
         other => panic!("expected ServerWelcome, got {other:?}"),
     }
@@ -362,6 +381,7 @@ async fn e2e_watcher_receives_10hz_sky_zero_leak_and_rejects_write_commands() {
             let serialized = serde_json::to_string(&frame).expect("serialize sky frame");
             assert_no_astrophysics_leak(&serialized);
             assert_eq!(snap.settlement_id, "west-rift");
+            assert_eq!(snap.civ_number, 1);
             assert_eq!(snap.stars.len(), 3);
             if let Some(prev) = last_tick {
                 assert!(snap.server_tick >= prev);
@@ -417,6 +437,7 @@ async fn e2e_operator_heartbeat_dehydrate_monolith_qin1_circuit_and_perturbation
             db_path: tmp_dir.join("universe.db"),
             static_dir: None,
             updates_dir: None,
+            updates_max_mbps: None,
             seed_override_hex: Some(DETERMINISTIC_SEED.to_string()),
         },
         false,
@@ -558,6 +579,7 @@ async fn e2e_operator_heartbeat_dehydrate_monolith_qin1_circuit_and_perturbation
     assert_eq!(monoliths.len(), 1);
     let m = &monoliths[0];
     assert!(m["id"].is_string());
+    assert!(m["numeric_id"].as_i64().unwrap() > 0);
     assert_eq!(m["civ_number"], 0);
     assert_eq!(m["origin_civ_number"], 0);
     assert_eq!(m["civ_label"], "Civ #000");
@@ -568,9 +590,15 @@ async fn e2e_operator_heartbeat_dehydrate_monolith_qin1_circuit_and_perturbation
         "Visible Suns plus Flying Stars equals three outside eclipses."
     );
     assert_eq!(m["settlement_id"], "east-basin");
+    assert_eq!(m["discovered_in_current_epoch"], true);
+    assert_eq!(m["is_cross_season_relic"], false);
     assert!((m["weathering_integrity"].as_f64().unwrap() - 1.0).abs() < 1e-5);
     assert!(m["weathering"].as_f64().unwrap().abs() < 1e-5);
     assert!(m["created_at"].is_string());
+    let pioneers = chron["pioneers"].as_array().expect("pioneers array");
+    assert_eq!(pioneers.len(), 1);
+    assert_eq!(pioneers[0]["player_handle"], "von-neumann");
+    assert_eq!(pioneers[0]["honor_title"], "深层碑林铭刻先驱");
 
     // 4. CommitCircuit: canonical Qin-1 Full-Adder (1 + 1 + 1 -> SUM=1, CARRY=1 -> value=3, 15 soldiers).
     let full_adder_gates = vec![
@@ -678,6 +706,7 @@ async fn e2e_offline_operator_epoch_wipe_and_chinese_wakeup_chronicle() {
             db_path: tmp_dir.join("universe.db"),
             static_dir: None,
             updates_dir: None,
+            updates_max_mbps: None,
             seed_override_hex: Some(DETERMINISTIC_SEED.to_string()),
         },
         false,
@@ -794,8 +823,10 @@ async fn e2e_offline_operator_epoch_wipe_and_chinese_wakeup_chronicle() {
 
     let post_wipe_status = srv.state.public_status().await;
     assert_eq!(post_wipe_status.epoch_id, 1);
-    assert_eq!(post_wipe_status.civ_number, 1);
-    assert_eq!(post_wipe_status.current_civ_label, "Civ #001");
+    assert_eq!(post_wipe_status.civ_number, 5);
+    assert_eq!(post_wipe_status.current_civ_label, "Civ #005");
+    assert_eq!(post_wipe_status.settlements[0].civ_number, 3);
+    assert_eq!(post_wipe_status.settlements[0].civ_label, "Civ #003");
 
     // Step 3: Operator reconnects with `last_known_epoch_id = Some(0)` -> receives wipe flag + Chinese wakeup chronicle!
     let (mut ws2, _) = tokio_tungstenite::connect_async(srv.ws_url())
@@ -822,7 +853,7 @@ async fn e2e_offline_operator_epoch_wipe_and_chinese_wakeup_chronicle() {
             ..
         } => {
             assert_eq!(epoch_id, 1);
-            assert_eq!(current_civ_label, "Civ #001");
+            assert_eq!(current_civ_label, "Civ #003");
             assert!(
                 epoch_wiped_since_client,
                 "returning client from epoch 0 must see epoch_wiped_since_client == true"
@@ -830,7 +861,7 @@ async fn e2e_offline_operator_epoch_wipe_and_chinese_wakeup_chronicle() {
             let log = wakeup_chronicle_log.expect("Chinese wakeup chronicle log must be present");
             assert!(log.contains("east-basin"), "unexpected log: {log}");
             assert!(log.contains("三体时"), "expected Chinese wakeup log, got: {log}");
-            assert!(log.contains("Civ #001"), "expected Civ #001 in log, got: {log}");
+            assert!(log.contains("Civ #003"), "expected Civ #003 in log, got: {log}");
         }
         other => panic!("expected reconnect ServerWelcome, got {other:?}"),
     }
@@ -854,6 +885,7 @@ async fn e2e_admin_reset_archives_season_1_and_resets_strictly_to_civ_000() {
                 db_path: db_path.clone(),
                 static_dir: None,
                 updates_dir: None,
+                updates_max_mbps: None,
                 seed_override_hex: Some(DETERMINISTIC_SEED.to_string()),
             },
             false,
@@ -865,6 +897,7 @@ async fn e2e_admin_reset_archives_season_1_and_resets_strictly_to_civ_000() {
             .execute_operator_command(
                 10,
                 "season1-monolith",
+                Some("season1-scribe"),
                 CommandPayload::EngraveMonolith {
                     settlement_id: "east-basin".to_string(),
                     stratum_tier: 5,
@@ -926,6 +959,7 @@ async fn e2e_admin_reset_archives_season_1_and_resets_strictly_to_civ_000() {
             db_path: db_path.clone(),
             static_dir: None,
             updates_dir: None,
+            updates_max_mbps: None,
             seed_override_hex: None,
         },
         false,
@@ -943,8 +977,14 @@ async fn e2e_admin_reset_archives_season_1_and_resets_strictly_to_civ_000() {
         .expect("parse status");
     assert_eq!(status["season_id"], 2);
     assert_eq!(status["epoch_id"], 0);
-    assert_eq!(status["civ_number"], 0);
-    assert_eq!(status["current_civ_label"], "Civ #000");
+    assert_eq!(status["civ_number"], 2);
+    assert_eq!(status["current_civ_label"], "Civ #002");
+    assert_eq!(status["settlements"][0]["civ_number"], 0);
+    assert_eq!(status["settlements"][0]["civ_label"], "Civ #000");
+    assert_eq!(status["exodus_ships_completed"], 0);
+    assert_eq!(status["exodus_fleet_ignited"], false);
+    assert_eq!(status["discovered_monolith_count"], 0);
+    assert_eq!(status["unexcavated_monolith_count"], 1);
 
     let chron: Value = client
         .get(srv2.http_url("/api/chronicle"))
@@ -1008,6 +1048,7 @@ async fn e2e_local_updates_manifest_rewrite_streaming_and_traversal_rejection() 
             db_path: db_path.clone(),
             static_dir: None,
             updates_dir: None,
+            updates_max_mbps: None,
             seed_override_hex: Some(DETERMINISTIC_SEED.to_string()),
         },
         false,
@@ -1136,6 +1177,837 @@ async fn e2e_local_updates_manifest_rewrite_streaming_and_traversal_rejection() 
             "expected 400/403/404 for {raw_target}, got: {status_line}"
         );
     }
+
+    srv.shutdown();
+    let _ = fs::remove_dir_all(&tmp_dir);
+}
+
+
+async fn drive_authoritative_epoch_wipe(state: &Arc<AppState>, base_sim_years: f64) {
+    let site_ids = ["east-basin", "west-rift", "polar-abyss"];
+    let lethal_env: Vec<(String, EnvironmentSample)> = site_ids
+        .iter()
+        .map(|id| {
+            (
+                (*id).to_string(),
+                EnvironmentSample {
+                    sim_time_years: base_sim_years,
+                    surface_temp_kelvin: 1_450.0,
+                    surface_radiative_flux_wm2: 18_000.0,
+                    effective_gravity_vec: [0.0, 0.0, -9.81],
+                    near_sun_count: 2,
+                    flying_star_count: 1,
+                    eclipsed_count: 0,
+                    max_colinearity_cos: 0.2,
+                    roche_ratio_max: 0.25,
+                    stationary_omen: false,
+                    local_lyapunov_estimate: 0.35,
+                },
+            )
+        })
+        .collect();
+
+    for step in 0..8 {
+        let mut env = lethal_env.clone();
+        for (_, sample) in &mut env {
+            sample.sim_time_years = base_sim_years + (step as f64) * 0.5;
+        }
+        state
+            .step_simulation_with_env(60.0, Some(env))
+            .await
+            .expect("lethal wipe tick");
+    }
+
+    let habitable_env: Vec<(String, EnvironmentSample)> = site_ids
+        .iter()
+        .map(|id| {
+            (
+                (*id).to_string(),
+                EnvironmentSample {
+                    sim_time_years: base_sim_years + 12.0,
+                    surface_temp_kelvin: 290.0,
+                    surface_radiative_flux_wm2: 1_361.0,
+                    effective_gravity_vec: [0.0, 0.0, -9.81],
+                    near_sun_count: 1,
+                    flying_star_count: 2,
+                    eclipsed_count: 0,
+                    max_colinearity_cos: 0.1,
+                    roche_ratio_max: 0.05,
+                    stationary_omen: false,
+                    local_lyapunov_estimate: 0.18,
+                },
+            )
+        })
+        .collect();
+
+    let outcome = state
+        .step_simulation_with_env(10.0, Some(habitable_env))
+        .await
+        .expect("cooling recovery wipe tick");
+    assert!(
+        outcome.epoch_wiped,
+        "cooling after total surface extinction must trigger authoritative Epoch Wipe"
+    );
+}
+
+async fn wait_for_command_ack(
+    ws: &mut tokio_tungstenite::WebSocketStream<
+        tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+    >,
+    expected_seq: u64,
+) -> ServerFrame {
+    for _ in 0..48 {
+        let frame = recv_next_server_frame(ws).await;
+        if let ServerFrame::CommandAck { client_seq, .. } = frame {
+            if client_seq == expected_seq {
+                return frame;
+            }
+        }
+    }
+    panic!("did not receive CommandAck for client_seq {expected_seq}");
+}
+
+#[tokio::test]
+async fn e2e_phase3_monolith_excavation_pioneer_greeting_vault_upgrade_and_ephemeris_forecast() {
+    let tmp_dir = make_temp_dir("phase3_flow");
+    let db_path = tmp_dir.join("universe.db");
+    let srv = RunningServer::start(
+        ServerConfig {
+            bind_addr: "127.0.0.1:0".to_string(),
+            db_path,
+            static_dir: None,
+            updates_dir: None,
+            updates_max_mbps: None,
+            seed_override_hex: Some(DETERMINISTIC_SEED.to_string()),
+        },
+        false,
+    )
+    .await;
+
+    // 1. Connect as SettlementOperator `"shi-qiang"` in Epoch 0 (`east-basin` = Civ #000).
+    let (mut ws1, _) = tokio_tungstenite::connect_async(srv.ws_url())
+        .await
+        .expect("connect /ws");
+    send_client_frame(
+        &mut ws1,
+        &ClientFrame::ClientHello {
+            protocol_version: PROTOCOL_VERSION_V1,
+            role: ClientRole::SettlementOperator,
+            player_handle: Some("shi-qiang".to_string()),
+            settlement_id: Some("east-basin".to_string()),
+            last_known_epoch_id: None,
+        },
+    )
+    .await;
+
+    match recv_next_server_frame(&mut ws1).await {
+        ServerFrame::ServerWelcome {
+            epoch_id,
+            current_civ_label,
+            pioneer_greeting,
+            ..
+        } => {
+            assert_eq!(epoch_id, 0);
+            assert_eq!(current_civ_label, "Civ #000");
+            assert!(pioneer_greeting.is_none());
+        }
+        other => panic!("expected initial ServerWelcome, got {other:?}"),
+    }
+    assert!(matches!(
+        recv_next_server_frame(&mut ws1).await,
+        ServerFrame::SettlementUpdate { .. }
+    ));
+    assert!(matches!(
+        recv_next_server_frame(&mut ws1).await,
+        ServerFrame::SkyObservation(_)
+    ));
+
+    // 2. Engrave deep-crust stratum-5 monolith -> discovered_monolith_count = 1, unexcavated = 0.
+    send_client_frame(
+        &mut ws1,
+        &ClientFrame::ClientCommand {
+            client_seq: 1,
+            idempotency_key: "p3-engrave-1".to_string(),
+            payload: CommandPayload::EngraveMonolith {
+                settlement_id: "east-basin".to_string(),
+                stratum_tier: 5,
+                title: "Deep Crust Solar Polarization Tablet".to_string(),
+                inscription_payload: "Three suns alternate between solar corona and flying stars."
+                    .to_string(),
+                coords_lat_deg: 34.2,
+                coords_lon_deg: 108.9,
+            },
+        },
+    )
+    .await;
+    match wait_for_command_ack(&mut ws1, 1).await {
+        ServerFrame::CommandAck {
+            accepted, code, ..
+        } => {
+            assert!(accepted);
+            assert_eq!(code, "OK");
+        }
+        _ => unreachable!(),
+    }
+
+    // Attempting excavation when no unexcavated monolith exists returns ERR_NO_UNEXCAVATED_MONOLITH.
+    send_client_frame(
+        &mut ws1,
+        &ClientFrame::ClientCommand {
+            client_seq: 2,
+            idempotency_key: "p3-excavate-empty-2".to_string(),
+            payload: CommandPayload::ExcavateMonolith {
+                settlement_id: "east-basin".to_string(),
+                monolith_id: 0,
+            },
+        },
+    )
+    .await;
+    match wait_for_command_ack(&mut ws1, 2).await {
+        ServerFrame::CommandAck {
+            accepted,
+            code,
+            message,
+            ..
+        } => {
+            assert!(!accepted);
+            assert_eq!(code, "ERR_NO_UNEXCAVATED_MONOLITH");
+            assert!(message.contains("当前地壳暂无待发掘的远古石碑"));
+        }
+        _ => unreachable!(),
+    }
+
+    let status_before = srv.state.public_status().await;
+    assert_eq!(status_before.discovered_monolith_count, 1);
+    assert_eq!(status_before.unexcavated_monolith_count, 0);
+
+    ws1.close(None).await.expect("close ws1");
+    drop(ws1);
+    tokio::time::sleep(Duration::from_millis(80)).await;
+
+    // 3. Authoritative Epoch Wipe -> deep monolith becomes unexcavated in Epoch 1.
+    drive_authoritative_epoch_wipe(&srv.state, 15.0).await;
+
+    let status_after_wipe = srv.state.public_status().await;
+    assert_eq!(status_after_wipe.epoch_id, 1);
+    assert_eq!(status_after_wipe.discovered_monolith_count, 0);
+    assert_eq!(status_after_wipe.unexcavated_monolith_count, 1);
+
+    // 4. Reconnect as `"shi-qiang"` -> receives Pioneer Greeting + Epoch Wipe wakeup log!
+    let (mut ws2, _) = tokio_tungstenite::connect_async(srv.ws_url())
+        .await
+        .expect("reconnect /ws");
+    send_client_frame(
+        &mut ws2,
+        &ClientFrame::ClientHello {
+            protocol_version: PROTOCOL_VERSION_V1,
+            role: ClientRole::SettlementOperator,
+            player_handle: Some("shi-qiang".to_string()),
+            settlement_id: Some("east-basin".to_string()),
+            last_known_epoch_id: Some(0),
+        },
+    )
+    .await;
+
+    match recv_next_server_frame(&mut ws2).await {
+        ServerFrame::ServerWelcome {
+            epoch_id,
+            current_civ_label,
+            epoch_wiped_since_client,
+            wakeup_chronicle_log,
+            pioneer_greeting,
+            ..
+        } => {
+            assert_eq!(epoch_id, 1);
+            assert_eq!(current_civ_label, "Civ #003");
+            assert!(epoch_wiped_since_client);
+            assert!(wakeup_chronicle_log.is_some());
+            let greeting = pioneer_greeting.expect("returning pioneer must receive greeting");
+            assert!(greeting.contains("shi-qiang"), "greeting: {greeting}");
+            assert!(greeting.contains("Civ #000"), "greeting: {greeting}");
+            assert!(greeting.contains("Civ #003"), "greeting: {greeting}");
+            assert!(greeting.contains("深层碑林铭刻先驱"), "greeting: {greeting}");
+        }
+        other => panic!("expected reconnect ServerWelcome, got {other:?}"),
+    }
+    assert!(matches!(
+        recv_next_server_frame(&mut ws2).await,
+        ServerFrame::SettlementUpdate { .. }
+    ));
+    match recv_next_server_frame(&mut ws2).await {
+        ServerFrame::SkyObservation(sky) => {
+            assert_eq!(sky.settlement_id, "east-basin");
+            assert_eq!(sky.civ_number, 3);
+            assert_eq!(sky.discovered_monolith_count, 0);
+            assert_eq!(sky.unexcavated_monolith_count, 1);
+        }
+        other => panic!("expected initial SkyObservation, got {other:?}"),
+    }
+
+    // 5. ExcavateMonolith with `monolith_id: 0` (smart auto-pick of oldest unexcavated monolith).
+    send_client_frame(
+        &mut ws2,
+        &ClientFrame::ClientCommand {
+            client_seq: 10,
+            idempotency_key: "p3-excavate-autopick-10".to_string(),
+            payload: CommandPayload::ExcavateMonolith {
+                settlement_id: "east-basin".to_string(),
+                monolith_id: 0,
+            },
+        },
+    )
+    .await;
+    match wait_for_command_ack(&mut ws2, 10).await {
+        ServerFrame::CommandAck {
+            accepted, code, ..
+        } => {
+            assert!(accepted);
+            assert_eq!(code, "OK");
+        }
+        _ => unreachable!(),
+    }
+
+    let status_post_exc = srv.state.public_status().await;
+    assert_eq!(status_post_exc.discovered_monolith_count, 1);
+    assert_eq!(status_post_exc.unexcavated_monolith_count, 0);
+    let tier_before_upgrade = status_post_exc.settlements[0].vault_depth_tier;
+    let cap_before_upgrade = status_post_exc.settlements[0].vault_capacity;
+
+    // 6. UpgradeVault -> increments vault_depth_tier & vault_capacity.
+    send_client_frame(
+        &mut ws2,
+        &ClientFrame::ClientCommand {
+            client_seq: 11,
+            idempotency_key: "p3-upgrade-vault-11".to_string(),
+            payload: CommandPayload::UpgradeVault {
+                settlement_id: "east-basin".to_string(),
+            },
+        },
+    )
+    .await;
+    match wait_for_command_ack(&mut ws2, 11).await {
+        ServerFrame::CommandAck {
+            accepted,
+            code,
+            calendar_forecast,
+            ..
+        } => {
+            assert!(accepted);
+            assert_eq!(code, "OK");
+            assert!(calendar_forecast.is_none());
+        }
+        _ => unreachable!(),
+    }
+    let status_post_upgrade = srv.state.public_status().await;
+    assert_eq!(
+        status_post_upgrade.settlements[0].vault_depth_tier,
+        tier_before_upgrade + 1
+    );
+    assert!(status_post_upgrade.settlements[0].vault_capacity > cap_before_upgrade);
+
+    // 7. RunEphemerisForecast -> returns 12-point CalendarForecastSnapshot in CommandAck & SkyObservation.
+    send_client_frame(
+        &mut ws2,
+        &ClientFrame::ClientCommand {
+            client_seq: 12,
+            idempotency_key: "p3-forecast-12".to_string(),
+            payload: CommandPayload::RunEphemerisForecast {
+                settlement_id: "east-basin".to_string(),
+                precision_bits: 16,
+            },
+        },
+    )
+    .await;
+    match wait_for_command_ack(&mut ws2, 12).await {
+        ServerFrame::CommandAck {
+            accepted,
+            code,
+            calendar_forecast,
+            ..
+        } => {
+            assert!(accepted);
+            assert_eq!(code, "OK");
+            let forecast = calendar_forecast.expect("RunEphemerisForecast must return forecast");
+            assert_eq!(forecast.precision_bits, 16);
+            assert_eq!(forecast.predicted_temp_kelvin_curve.len(), 12);
+            assert!(forecast.horizon_days > 0.0);
+            for t in &forecast.predicted_temp_kelvin_curve {
+                assert!(t.is_finite() && *t > 0.0);
+            }
+        }
+        _ => unreachable!(),
+    }
+
+    // Verify GET /api/chronicle exposes numeric_id, discovered_in_current_epoch, and updated pioneer title.
+    let client = reqwest::Client::new();
+    let chron: Value = client
+        .get(srv.http_url("/api/chronicle"))
+        .send()
+        .await
+        .expect("GET /api/chronicle")
+        .json()
+        .await
+        .expect("parse chronicle");
+    assert_eq!(chron["monoliths"][0]["discovered_in_current_epoch"], true);
+    assert!(chron["monoliths"][0]["numeric_id"].as_i64().unwrap() > 0);
+    let pioneers = chron["pioneers"].as_array().expect("pioneers array");
+    assert_eq!(pioneers.len(), 1);
+    assert_eq!(pioneers[0]["player_handle"], "shi-qiang");
+    assert_eq!(pioneers[0]["honor_title"], "远古地壳碑林破译者");
+    assert_eq!(pioneers[0]["contributions_count"], 2);
+
+    let _ = ws2.close(None).await;
+    srv.shutdown();
+    let _ = fs::remove_dir_all(&tmp_dir);
+}
+
+#[tokio::test]
+async fn e2e_phase4_exodus_shipyard_survives_wipe_1000_suns_ignition_and_admin_reset() {
+    let tmp_dir = make_temp_dir("phase4_exodus");
+    let db_path = tmp_dir.join("universe.db");
+    let archive_dir = tmp_dir.join("archives");
+
+    let srv = RunningServer::start(
+        ServerConfig {
+            bind_addr: "127.0.0.1:0".to_string(),
+            db_path: db_path.clone(),
+            static_dir: None,
+            updates_dir: None,
+            updates_max_mbps: None,
+            seed_override_hex: Some(DETERMINISTIC_SEED.to_string()),
+        },
+        false,
+    )
+    .await;
+
+    let (mut ws, _) = tokio_tungstenite::connect_async(srv.ws_url())
+        .await
+        .expect("connect /ws");
+    send_client_frame(
+        &mut ws,
+        &ClientFrame::ClientHello {
+            protocol_version: PROTOCOL_VERSION_V1,
+            role: ClientRole::SettlementOperator,
+            player_handle: Some("zhang-beihai".to_string()),
+            settlement_id: Some("east-basin".to_string()),
+            last_known_epoch_id: None,
+        },
+    )
+    .await;
+    assert!(matches!(
+        recv_next_server_frame(&mut ws).await,
+        ServerFrame::ServerWelcome { .. }
+    ));
+    assert!(matches!(
+        recv_next_server_frame(&mut ws).await,
+        ServerFrame::SettlementUpdate { .. }
+    ));
+    assert!(matches!(
+        recv_next_server_frame(&mut ws).await,
+        ServerFrame::SkyObservation(_)
+    ));
+
+    // 1. BuildExodusShips must be rejected with ERR_PROGRESSION_LOCKED before Pivot #192.
+    send_client_frame(
+        &mut ws,
+        &ClientFrame::ClientCommand {
+            client_seq: 1,
+            idempotency_key: "p4-locked-build".to_string(),
+            payload: CommandPayload::BuildExodusShips {
+                settlement_id: "east-basin".to_string(),
+                ship_batch: 250,
+            },
+        },
+    )
+    .await;
+    match wait_for_command_ack(&mut ws, 1).await {
+        ServerFrame::CommandAck {
+            accepted, code, ..
+        } => {
+            assert!(!accepted);
+            assert_eq!(code, "ERR_PROGRESSION_LOCKED");
+        }
+        _ => unreachable!(),
+    }
+
+    // 2. Advance Level 1 -> Level 2 -> Pivot192ChaosUnsolvable.
+    send_client_frame(
+        &mut ws,
+        &ClientFrame::ClientCommand {
+            client_seq: 2,
+            idempotency_key: "p4-lvl2".to_string(),
+            payload: CommandPayload::EngraveMonolith {
+                settlement_id: "east-basin".to_string(),
+                stratum_tier: 5,
+                title: "Copernicus Three-Body Flying-Star Polarization Law".to_string(),
+                inscription_payload: "Three suns transition between solar corona and flying star across critical radius.".to_string(),
+                coords_lat_deg: 34.2,
+                coords_lon_deg: 108.9,
+            },
+        },
+    )
+    .await;
+    assert!(matches!(
+        wait_for_command_ack(&mut ws, 2).await,
+        ServerFrame::CommandAck { accepted: true, .. }
+    ));
+    assert_eq!(
+        srv.state.public_status().await.progression_level,
+        GameProgressionLevel::Level2MechanicsAndComputation
+    );
+
+    send_client_frame(
+        &mut ws,
+        &ClientFrame::ClientCommand {
+            client_seq: 3,
+            idempotency_key: "p4-pivot192".to_string(),
+            payload: CommandPayload::EngraveMonolith {
+                settlement_id: "east-basin".to_string(),
+                stratum_tier: 7,
+                title: "Civ #192 Giant Pendulum Proof: Three-Body Chaos Unsolvable".to_string(),
+                inscription_payload: "Positive Lyapunov divergence proves the three-body problem admits no closed-form solution.".to_string(),
+                coords_lat_deg: 34.2,
+                coords_lon_deg: 108.9,
+            },
+        },
+    )
+    .await;
+    assert!(matches!(
+        wait_for_command_ack(&mut ws, 3).await,
+        ServerFrame::CommandAck { accepted: true, .. }
+    ));
+    assert_eq!(
+        srv.state.public_status().await.progression_level,
+        GameProgressionLevel::Pivot192ChaosUnsolvable
+    );
+
+    // 3. Build 500 starships (2 x 250 batches) in synchronous orbit.
+    for (seq, key) in [(4, "p4-ships-250a"), (5, "p4-ships-250b")] {
+        send_client_frame(
+            &mut ws,
+            &ClientFrame::ClientCommand {
+                client_seq: seq,
+                idempotency_key: key.to_string(),
+                payload: CommandPayload::BuildExodusShips {
+                    settlement_id: "east-basin".to_string(),
+                    ship_batch: 250,
+                },
+            },
+        )
+        .await;
+        assert!(matches!(
+            wait_for_command_ack(&mut ws, seq).await,
+            ServerFrame::CommandAck { accepted: true, .. }
+        ));
+    }
+
+    let status_500 = srv.state.public_status().await;
+    assert_eq!(status_500.exodus_ships_completed, 500);
+    assert!(!status_500.exodus_fleet_ignited);
+
+    // IgniteExodusFleet must fail while only 500/1000 ships are built.
+    send_client_frame(
+        &mut ws,
+        &ClientFrame::ClientCommand {
+            client_seq: 6,
+            idempotency_key: "p4-early-ignite".to_string(),
+            payload: CommandPayload::IgniteExodusFleet {
+                settlement_id: "east-basin".to_string(),
+            },
+        },
+    )
+    .await;
+    match wait_for_command_ack(&mut ws, 6).await {
+        ServerFrame::CommandAck {
+            accepted, code, ..
+        } => {
+            assert!(!accepted);
+            assert_eq!(code, "ERR_PROGRESSION_LOCKED");
+        }
+        _ => unreachable!(),
+    }
+
+    let _ = ws.close(None).await;
+    drop(ws);
+
+    // 4. Authoritative Epoch Wipe -> ALL 500 orbital starships survive intact in synchronous orbit!
+    drive_authoritative_epoch_wipe(&srv.state, 30.0).await;
+
+    let status_post_wipe = srv.state.public_status().await;
+    assert_eq!(status_post_wipe.epoch_id, 1);
+    assert_eq!(status_post_wipe.exodus_ships_completed, 500);
+    assert!(!status_post_wipe.exodus_fleet_ignited);
+    assert_eq!(
+        status_post_wipe.progression_level,
+        GameProgressionLevel::Pivot192ChaosUnsolvable
+    );
+
+    // Restart server on the same DB to verify durable SQLite persistence of the 500 orbital ships.
+    srv.shutdown();
+    let srv_restarted = RunningServer::start(
+        ServerConfig {
+            bind_addr: "127.0.0.1:0".to_string(),
+            db_path: db_path.clone(),
+            static_dir: None,
+            updates_dir: None,
+            updates_max_mbps: None,
+            seed_override_hex: None,
+        },
+        false,
+    )
+    .await;
+
+    let (mut ws2, _) = tokio_tungstenite::connect_async(srv_restarted.ws_url())
+        .await
+        .expect("reconnect /ws after restart");
+    send_client_frame(
+        &mut ws2,
+        &ClientFrame::ClientHello {
+            protocol_version: PROTOCOL_VERSION_V1,
+            role: ClientRole::SettlementOperator,
+            player_handle: Some("zhang-beihai".to_string()),
+            settlement_id: Some("east-basin".to_string()),
+            last_known_epoch_id: Some(0),
+        },
+    )
+    .await;
+    match recv_next_server_frame(&mut ws2).await {
+        ServerFrame::ServerWelcome {
+            epoch_id,
+            progression_level,
+            exodus_ships_completed,
+            exodus_fleet_ignited,
+            pioneer_greeting,
+            ..
+        } => {
+            assert_eq!(epoch_id, 1);
+            assert_eq!(
+                progression_level,
+                GameProgressionLevel::Pivot192ChaosUnsolvable
+            );
+            assert_eq!(exodus_ships_completed, 500);
+            assert!(!exodus_fleet_ignited);
+            assert!(pioneer_greeting
+                .expect("shipbuilder pioneer greeting")
+                .contains("同步轨道远征造舰师"));
+        }
+        other => panic!("expected ServerWelcome, got {other:?}"),
+    }
+    assert!(matches!(
+        recv_next_server_frame(&mut ws2).await,
+        ServerFrame::SettlementUpdate { .. }
+    ));
+    match recv_next_server_frame(&mut ws2).await {
+        ServerFrame::SkyObservation(sky) => {
+            assert_eq!(sky.exodus_ships_completed, 500);
+            assert!(!sky.exodus_fleet_ignited);
+        }
+        other => panic!("expected SkyObservation, got {other:?}"),
+    }
+
+    // 5. Build remaining +500 = 1,000 starships across 2 batches, then IgniteExodusFleet!
+    for (seq, key) in [(20, "p4-ships-250c"), (21, "p4-ships-250d")] {
+        send_client_frame(
+            &mut ws2,
+            &ClientFrame::ClientCommand {
+                client_seq: seq,
+                idempotency_key: key.to_string(),
+                payload: CommandPayload::BuildExodusShips {
+                    settlement_id: "east-basin".to_string(),
+                    ship_batch: 250,
+                },
+            },
+        )
+        .await;
+        assert!(matches!(
+            wait_for_command_ack(&mut ws2, seq).await,
+            ServerFrame::CommandAck { accepted: true, .. }
+        ));
+    }
+    assert_eq!(
+        srv_restarted.state.public_status().await.exodus_ships_completed,
+        1_000
+    );
+
+    send_client_frame(
+        &mut ws2,
+        &ClientFrame::ClientCommand {
+            client_seq: 22,
+            idempotency_key: "p4-ignite-1000-suns".to_string(),
+            payload: CommandPayload::IgniteExodusFleet {
+                settlement_id: "east-basin".to_string(),
+            },
+        },
+    )
+    .await;
+    assert!(matches!(
+        wait_for_command_ack(&mut ws2, 22).await,
+        ServerFrame::CommandAck { accepted: true, .. }
+    ));
+
+    let client = reqwest::Client::new();
+    let status_ignited: Value = client
+        .get(srv_restarted.http_url("/api/status"))
+        .send()
+        .await
+        .expect("GET /api/status")
+        .json()
+        .await
+        .expect("parse status");
+    assert_eq!(status_ignited["exodus_ships_completed"], 1_000);
+    assert_eq!(status_ignited["exodus_fleet_ignited"], true);
+    assert_eq!(
+        status_ignited["progression_level"],
+        "EXODUS30X30_STAR_ARRAY"
+    );
+
+    let chron_ignited: Value = client
+        .get(srv_restarted.http_url("/api/chronicle"))
+        .send()
+        .await
+        .expect("GET /api/chronicle")
+        .json()
+        .await
+        .expect("parse chronicle");
+    assert!(chron_ignited["chronicles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|c| c["event_code"] == "EXODUS_1000_SUNS_IGNITION"));
+    assert_eq!(
+        chron_ignited["pioneers"][0]["honor_title"],
+        "千舰正方形星阵远征领航员"
+    );
+
+    let _ = ws2.close(None).await;
+    srv_restarted.shutdown();
+
+    // 6. Execute `admin reset --hard` -> resets exodus_ships_completed back to 0 and Civ #000!
+    let report = run_admin_reset(
+        &db_path,
+        &AdminResetArgs {
+            hard: true,
+            seed: Some("192000112233445566778899AABBCCDD".to_string()),
+            keep_relic: false,
+            archive_dir: Some(archive_dir.clone()),
+        },
+    )
+    .expect("admin reset --hard");
+    assert_eq!(report.previous_season_id, 1);
+    assert_eq!(report.new_season_id, 2);
+    assert_eq!(report.new_civ_label, "Civ #000");
+
+    let srv_season2 = RunningServer::start(
+        ServerConfig {
+            bind_addr: "127.0.0.1:0".to_string(),
+            db_path: db_path.clone(),
+            static_dir: None,
+            updates_dir: None,
+            updates_max_mbps: None,
+            seed_override_hex: None,
+        },
+        false,
+    )
+    .await;
+
+    let status_s2: Value = client
+        .get(srv_season2.http_url("/api/status"))
+        .send()
+        .await
+        .expect("GET /api/status season 2")
+        .json()
+        .await
+        .expect("parse status season 2");
+    assert_eq!(status_s2["season_id"], 2);
+    assert_eq!(status_s2["epoch_id"], 0);
+    assert_eq!(status_s2["exodus_ships_completed"], 0);
+    assert_eq!(status_s2["exodus_fleet_ignited"], false);
+    assert_eq!(status_s2["progression_level"], "LEVEL1_COSMIC_STRUCTURE");
+    assert_eq!(status_s2["settlements"][0]["civ_number"], 0);
+    assert_eq!(status_s2["settlements"][0]["civ_label"], "Civ #000");
+
+    let (mut ws3, _) = tokio_tungstenite::connect_async(srv_season2.ws_url())
+        .await
+        .expect("connect season 2 /ws");
+    send_client_frame(
+        &mut ws3,
+        &ClientFrame::ClientHello {
+            protocol_version: PROTOCOL_VERSION_V1,
+            role: ClientRole::SettlementOperator,
+            player_handle: Some("zhang-beihai".to_string()),
+            settlement_id: Some("east-basin".to_string()),
+            last_known_epoch_id: None,
+        },
+    )
+    .await;
+    match recv_next_server_frame(&mut ws3).await {
+        ServerFrame::ServerWelcome {
+            season_id,
+            epoch_id,
+            current_civ_label,
+            exodus_ships_completed,
+            exodus_fleet_ignited,
+            pioneer_greeting,
+            ..
+        } => {
+            assert_eq!(season_id, 2);
+            assert_eq!(epoch_id, 0);
+            assert_eq!(current_civ_label, "Civ #000");
+            assert_eq!(exodus_ships_completed, 0);
+            assert!(!exodus_fleet_ignited);
+            assert!(pioneer_greeting.is_none());
+        }
+        other => panic!("expected season 2 ServerWelcome, got {other:?}"),
+    }
+
+    let _ = ws3.close(None).await;
+    srv_season2.shutdown();
+    let _ = fs::remove_dir_all(&tmp_dir);
+}
+
+#[tokio::test]
+async fn e2e_updates_rate_limiter_paces_wan_downloads_without_corruption() {
+    let tmp_dir = make_temp_dir("updates_rate_limit");
+    let db_path = tmp_dir.join("universe.db");
+    let updates_dir = tmp_dir.join("updates");
+    fs::create_dir_all(&updates_dir).expect("create updates dir");
+
+    // 192 KiB payload (3 x 64 KiB chunks) at 4.0 Mbps (500,000 B/s) => >= ~262 ms pacing delay.
+    let payload: Vec<u8> = (0..(192 * 1024)).map(|i| (i % 251) as u8).collect();
+    fs::write(updates_dir.join("civ192-client-linux.tar.gz"), &payload).expect("write tar.gz");
+
+    let srv = RunningServer::start(
+        ServerConfig {
+            bind_addr: "127.0.0.1:0".to_string(),
+            db_path,
+            static_dir: None,
+            updates_dir: Some(updates_dir),
+            updates_max_mbps: Some(4.0),
+            seed_override_hex: Some(DETERMINISTIC_SEED.to_string()),
+        },
+        false,
+    )
+    .await;
+
+    assert_eq!(srv.state.updates_max_mbps(), Some(4.0));
+
+    let client = reqwest::Client::new();
+    let started = std::time::Instant::now();
+    let res = client
+        .get(srv.http_url("/updates/civ192-client-linux.tar.gz"))
+        .send()
+        .await
+        .expect("GET throttled archive");
+    assert_eq!(res.status(), 200);
+    let body = res.bytes().await.expect("read throttled body");
+    let elapsed = started.elapsed();
+
+    assert_eq!(body.as_ref(), payload.as_slice());
+    assert!(
+        elapsed >= Duration::from_millis(200),
+        "expected throttled 192 KiB download at 4 Mbps to take >= 200 ms, took {:?}",
+        elapsed
+    );
 
     srv.shutdown();
     let _ = fs::remove_dir_all(&tmp_dir);

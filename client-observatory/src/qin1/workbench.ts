@@ -1,11 +1,11 @@
 /**
- * Civilization No. 192 (civ-192) — Qin-1 (秦一号) Interactive Circuit Workbench
+ * Civilization No. 192 (civ-192) — 卷陆 · 大秦「秦一号」三千万玄甲旗阵推演案
  *
  * Strictly follows Chapter 18 Von Neumann human-formation specifications
- * (`white flag = 0`, `black flag = 1`) and `server/crates/epoch-engine/src/qin_computer.rs`:
- * - NOT = 2 soldiers (1 input observer, 1 inverted output flagger)
- * - AND, OR, NAND, NOR, XOR, XNOR, TRI_STATE = 3 soldiers each
- * - Strict 0-emoji editorial hard-sci-fi astronomy typography.
+ * (`白羽令旗 = 阴·0`, `玄甲黑旗 = 阳·1`) and `server/crates/epoch-engine/src/qin_computer.rs`:
+ * - 非门 (NOT) = 贰卒 (2 soldiers: 1 input observer, 1 inverted output flagger)
+ * - 与门、或门、与非、或非、异或、同或、三态 = 叁卒 (3 soldiers each)
+ * - Strict 0-emoji Guofeng bronze-lacquer editorial typography.
  */
 
 import { escapeHtml } from '../chronicle/formatters.ts';
@@ -75,30 +75,62 @@ const ALL_GATE_KINDS: LogicGateKind[] = [
 const PRIMARY_INPUT_COUNT = 4;
 
 const PALETTE = {
-  bgSlate: '#070A10',
-  bgPanel: '#0E131D',
-  bgHeader: '#141B29',
-  gridMinor: 'rgba(37, 46, 63, 0.28)',
-  gridMajor: 'rgba(140, 106, 61, 0.14)',
-  borderHair: '#252E3F',
-  borderStrong: '#334057',
-  brass: '#C49A5B',
-  brassDim: '#8C6A3D',
-  textPrimary: '#D8E0EC',
-  textMuted: '#7E8B9F',
-  textDim: '#536074',
-  whiteFlag: '#E6ECF5',
-  whiteFlagBorder: '#8D9EB5',
-  whiteFlagText: '#0B0E14',
-  blackFlag: '#0B0E14',
-  blackFlagBorder: '#C49A5B',
-  blackFlagText: '#E8C587',
-  wireZero: '#8FA3BC',
-  wireOne: '#C49A5B',
-  wireHiZ: '#536074',
-  alert: '#B84A39',
-  ok: '#6FBF9D',
+  bgLacquer: '#0D0A09',
+  bgXuanInk: '#15110E',
+  bgHeader: '#211913',
+  gridMinor: 'rgba(200, 155, 84, 0.08)',
+  gridMajor: 'rgba(200, 155, 84, 0.16)',
+  bronzeDim: '#7A5A2B',
+  gold: '#C89B54',
+  goldBright: '#EBD19B',
+  textIvory: '#EFE6D5',
+  textMuted: '#B8A88C',
+  textDim: '#7E6E56',
+  whiteFlag: '#EFE6D5',
+  whiteFlagBorder: '#B8A88C',
+  whiteFlagText: '#15110E',
+  blackFlag: '#110E0C',
+  blackFlagBorder: '#C89B54',
+  blackFlagText: '#EBD19B',
+  wireZero: '#B8A88C',
+  wireOne: '#C89B54',
+  wireHiZ: '#7E6E56',
+  cinnabar: '#A83226',
+  vermilion: '#CC3E30',
+  jade: '#4E8A7B',
+  celadon: '#75B5A4',
+  serif: '"Noto Serif SC", "STZhongsong", "Songti SC", "KaiTi", serif',
 };
+
+function formatGateNameCn(kind: LogicGateKind): string {
+  switch (kind) {
+    case 'NOT':
+      return '非门';
+    case 'AND':
+      return '与门';
+    case 'OR':
+      return '或门';
+    case 'NAND':
+      return '与非';
+    case 'NOR':
+      return '或非';
+    case 'XOR':
+      return '异或';
+    case 'XNOR':
+      return '同或';
+    case 'TRI_STATE':
+      return '三态';
+  }
+}
+
+function formatGateOptionCn(kind: LogicGateKind): string {
+  const soldiers = kind === 'NOT' ? '贰卒' : '叁卒';
+  return `${formatGateNameCn(kind)} (${soldiers})`;
+}
+
+function formatSoldierBadgeCn(kind: LogicGateKind): string {
+  return kind === 'NOT' ? '贰卒' : '叁卒';
+}
 
 function expectedArity(kind: LogicGateKind): 1 | 2 {
   return kind === 'NOT' ? 1 : 2;
@@ -113,14 +145,14 @@ function cloneGates(gates: LogicGateSpec[]): LogicGateSpec[] {
   }));
 }
 
-/** Canonical Qin-1 blueprint catalog (all verified against exact gate/soldier math). */
+/** 大秦「秦一号」四大典藏军阵蓝图（严格核对门数与士卒编制） */
 export const QIN1_BLUEPRINTS: Qin1Blueprint[] = [
   {
     id: 'half-adder',
-    label: 'HALF ADDER (2 GATES / 6 SOLDIERS)',
-    shortLabel: 'HALF ADDER (2G / 6S)',
-    description: 'SUM = A XOR B, CARRY = A AND B. Canonical entry demonstration for Qin-1 formation.',
-    pinLabels: ['A', 'B', 'SPARE', 'SPARE'],
+    label: '半加初阵（贰门 · 陆名秦卒）',
+    shortLabel: '半加初阵（贰门 · 陆卒）',
+    description: '和＝甲 异或 乙，进位＝甲 与 乙。秦一号人列算阵入门典式。',
+    pinLabels: ['甲', '乙', '虚位', '虚位'],
     defaultInputs: [1, 1, 0, 0],
     gates: [
       {
@@ -145,10 +177,10 @@ export const QIN1_BLUEPRINTS: Qin1Blueprint[] = [
   },
   {
     id: 'full-adder',
-    label: '1-BIT FULL ADDER (5 GATES / 15 SOLDIERS)',
-    shortLabel: 'FULL ADDER (5G / 15S)',
-    description: 'IN[0]=A, IN[1]=B, IN[2]=Cin -> [SUM, Cout] LSB-first output register.',
-    pinLabels: ['A', 'B', 'Cin', 'SPARE'],
+    label: '一位全加正阵（伍门 · 拾伍名秦卒）',
+    shortLabel: '一位全加正阵（伍门 · 拾伍卒）',
+    description: '入令［甲、乙、进位］，出列［和、高进位］低位优先。',
+    pinLabels: ['甲', '乙', '进位', '虚位'],
     defaultInputs: [1, 1, 1, 0],
     gates: [
       {
@@ -200,14 +232,12 @@ export const QIN1_BLUEPRINTS: Qin1Blueprint[] = [
   },
   {
     id: 'orbital-delta-2bit',
-    label: '2-BIT ORBITAL DELTA ADDER (10 GATES / 30 SOLDIERS)',
-    shortLabel: '2-BIT ADDER (10G / 30S)',
-    description:
-      'Cascaded dual full-adder adding [A0, A1] + [B0, B1] -> 3-bit output [S0, S1, Cout].',
-    pinLabels: ['A0', 'A1', 'B0', 'B1'],
+    label: '二位行波算历阵（拾门 · 叁拾名秦卒）',
+    shortLabel: '二位行波算历阵（拾门 · 叁拾卒）',
+    description: '双全加阵级联，算［甲零、甲壹］＋［乙零、乙壹］，出列三位历算结果。',
+    pinLabels: ['甲零', '甲壹', '乙零', '乙壹'],
     defaultInputs: [1, 1, 1, 0],
     gates: [
-      // Bit 0 full-adder stage (Cin = White Flag 0)
       {
         gate_id: 0,
         kind: 'XOR',
@@ -253,7 +283,6 @@ export const QIN1_BLUEPRINTS: Qin1Blueprint[] = [
         ],
         is_output: false,
       },
-      // Bit 1 full-adder stage (ripple carry from G4)
       {
         gate_id: 5,
         kind: 'XOR',
@@ -303,11 +332,10 @@ export const QIN1_BLUEPRINTS: Qin1Blueprint[] = [
   },
   {
     id: 'solar-parity-alarm',
-    label: 'SOLAR INVERSION & PARITY ALARM (4 GATES / 10 SOLDIERS)',
-    shortLabel: 'PARITY ALARM (4G / 10S)',
-    description:
-      'Mixes two 2-soldier NOT gates with 3-soldier XOR and NAND gates to flag anomalous solar parity.',
-    pinLabels: ['SUN0', 'SUN1', 'MUTE', 'SPARE'],
+    label: '双日奇偶示警阵（肆门 · 拾名秦卒）',
+    shortLabel: '双日奇偶示警阵（肆门 · 拾卒）',
+    description: '混编两座贰卒非门与叁卒异或、与非门，用于双日异常奇偶示警。',
+    pinLabels: ['日影甲', '日影乙', '缄默', '虚位'],
     defaultInputs: [0, 1, 0, 0],
     gates: [
       {
@@ -419,10 +447,10 @@ export function evaluateQin1Local(
   });
 
   if (gates.length === 0) {
-    return emptyResult('Netlist must contain at least one logic gate.');
+    return emptyResult('阵图至少须编设一座逻辑门。');
   }
   if (evalCycles < 1 || evalCycles > 10_000) {
-    return emptyResult(`eval_cycles must be in 1..=10000 (got ${evalCycles}).`);
+    return emptyResult(`周天轮数须介于 1 至 10000（实得 ${evalCycles}）。`);
   }
 
   const gateIndexById = new Map<number, number>();
@@ -432,13 +460,13 @@ export function evaluateQin1Local(
   for (let i = 0; i < gates.length; i += 1) {
     const gate = gates[i];
     if (gateIndexById.has(gate.gate_id)) {
-      return emptyResult(`Duplicate gate_id ${gate.gate_id}.`);
+      return emptyResult(`阵号重复：${gate.gate_id}号门。`);
     }
     gateIndexById.set(gate.gate_id, i);
     const req = expectedArity(gate.kind);
     if (gate.inputs.length !== req) {
       return emptyResult(
-        `Gate G${gate.gate_id} (${gate.kind}) requires exactly ${req} input(s), got ${gate.inputs.length}.`,
+        `${gate.kind}门（阵号 ${gate.gate_id}）须接 ${req} 路入旗，实得 ${gate.inputs.length} 路。`,
       );
     }
     totalSoldiers += gateSoldierCount(gate.kind);
@@ -448,7 +476,7 @@ export function evaluateQin1Local(
   }
 
   if (outputIndices.length === 0) {
-    return emptyResult('Mark at least one gate with OUT (is_output = true).');
+    return emptyResult('请至少指定一座门阵作为「出列」信号。');
   }
 
   const inDegree = new Array<number>(gates.length).fill(0);
@@ -460,21 +488,21 @@ export function evaluateQin1Local(
       if (sig.src === 'primary_input') {
         if (sig.idx < 0 || sig.idx >= primaryInputs.length) {
           return emptyResult(
-            `Gate G${gate.gate_id} references out-of-range IN[${sig.idx}].`,
+            `阵号 ${gate.gate_id} 引用越界帅令旗位 ${sig.idx}。`,
           );
         }
       } else if (sig.src === 'gate_output') {
         const srcIdx = gateIndexById.get(sig.idx);
         if (srcIdx === undefined) {
           return emptyResult(
-            `Gate G${gate.gate_id} references unknown GateOutput(G${sig.idx}).`,
+            `阵号 ${gate.gate_id} 引用未知前驱门阵 ${sig.idx}。`,
           );
         }
         dependents[srcIdx].push(i);
         inDegree[i] += 1;
       } else if (sig.src === 'const_bit') {
         if (sig.idx !== 0 && sig.idx !== 1) {
-          return emptyResult(`Gate G${gate.gate_id} has invalid ConstBit(${sig.idx}).`);
+          return emptyResult(`阵号 ${gate.gate_id} 存在非法常旗值 ${sig.idx}。`);
         }
       }
     }
@@ -505,7 +533,6 @@ export function evaluateQin1Local(
 
   const isSequentialFeedback = topoOrder.length !== gates.length;
 
-  // Assign sensible fallback layers for any nodes participating in feedback cycles
   if (isSequentialFeedback) {
     for (let i = 0; i < gates.length; i += 1) {
       if (inDegree[i] > 0) {
@@ -594,7 +621,7 @@ interface GateBoxLayout {
   h: number;
   inPorts: Point[];
   outPort: Point;
-  outputBitIndex: number; // -1 if not output
+  outputBitIndex: number;
 }
 
 interface WireTrace {
@@ -622,7 +649,7 @@ export class Qin1Workbench {
     | 'AWAITING_ACK'
     | 'VERIFIED'
     | 'ERROR' = 'IDLE';
-  private dispatchMessage = 'Ready to transmit circuit netlist over binary /ws.';
+  private dispatchMessage = '虎符已备，静候呈交咸阳／朝歌中枢演验。';
   private pendingSeq: number | null = null;
   private lastAck: Qin1ServerAckInfo | null = null;
   private lastDispatchedFormationId: string | null = null;
@@ -655,7 +682,7 @@ export class Qin1Workbench {
   public notifyAutoDispatched(seq: number): void {
     this.pendingSeq = seq;
     this.dispatchStatus = 'AWAITING_ACK';
-    this.dispatchMessage = `Elevated to SETTLEMENT_OPERATOR. Dispatched TX #${seq} — awaiting server ACK...`;
+    this.dispatchMessage = `已晋授执旗司官衔，虎符第 ${seq} 号传令已发，静候中枢御览回执……`;
     this.renderDispatchStatus();
   }
 
@@ -663,7 +690,7 @@ export class Qin1Workbench {
   public notifyDispatchAborted(reason: string): void {
     this.pendingSeq = null;
     this.dispatchStatus = 'ERROR';
-    this.dispatchMessage = reason;
+    this.dispatchMessage = `传令中断：${reason}`;
     this.renderDispatchStatus();
   }
 
@@ -682,17 +709,17 @@ export class Qin1Workbench {
 
     if (ack.accepted) {
       this.dispatchStatus = 'VERIFIED';
-      this.dispatchMessage = `Server ACK #${ack.clientSeq} [${ack.code}]: ${ack.message}`;
+      this.dispatchMessage = `中枢御览回执 #${ack.clientSeq}［${ack.code}］：${ack.message}`;
     } else {
       this.dispatchStatus = 'ERROR';
-      this.dispatchMessage = `Server REJECTED #${ack.clientSeq} [${ack.code}]: ${ack.message}`;
+      this.dispatchMessage = `中枢驳回 #${ack.clientSeq}［${ack.code}］：${ack.message}`;
     }
     this.renderDispatchStatus();
     this.renderVerificationSummary();
     return matchesPending || isCircuitAck;
   }
 
-  /** Called every animation frame by `main.ts` to animate Light Cavalry bus pulses. */
+  /** Called every animation frame by `main.ts` to animate 轻骑兵驿传总线 pulses. */
   public renderFrame(timeSec: number): void {
     this.drawSchematicCanvas(timeSec);
   }
@@ -700,7 +727,7 @@ export class Qin1Workbench {
   private getCurrentPinLabels(): [string, string, string, string] {
     const bp = QIN1_BLUEPRINTS.find((b) => b.id === this.activeBlueprintId);
     if (bp) return bp.pinLabels;
-    return ['IN[0]', 'IN[1]', 'IN[2]', 'IN[3]'];
+    return ['令旗甲', '令旗乙', '令旗丙', '令旗丁'];
   }
 
   private recompute(): void {
@@ -710,27 +737,27 @@ export class Qin1Workbench {
   private mountDom(): void {
     const blueprintButtons = QIN1_BLUEPRINTS.map(
       (bp) =>
-        `<button class="btn qin1-bp-btn" data-bp="${escapeHtml(bp.id)}" type="button" title="${escapeHtml(bp.description)}">${escapeHtml(bp.label)}</button>`,
+        `<button class="btn qin1-bp-btn" data-bp="${escapeHtml(bp.id)}" type="button" title="${escapeHtml(bp.description)}" style="font-family:${PALETTE.serif};border-color:#7A5A2B;color:#EFE6D5;background:#0D0A09">${escapeHtml(bp.label)}</button>`,
     ).join('');
 
     const kindOptions = ALL_GATE_KINDS.map(
       (k) =>
-        `<option value="${k}"${k === this.newGateKind ? ' selected' : ''}>${k} (${gateSoldierCount(k)}S)</option>`,
+        `<option value="${k}"${k === this.newGateKind ? ' selected' : ''}>${escapeHtml(formatGateOptionCn(k))}</option>`,
     ).join('');
 
     this.container.innerHTML = `
-      <div class="panel-header">
-        <span class="panel-title">06 // Qin-1 Human-Formation Circuit Workbench</span>
+      <div class="panel-header" style="background:#15110E;border-bottom:1px solid #7A5A2B;font-family:${PALETTE.serif}">
+        <span class="panel-title" style="color:#EFE6D5;letter-spacing:0.1em">卷陆 · 大秦「秦一号」三千万玄甲旗阵推演案</span>
         <div class="qin1-header-meta">
-          <span class="panel-meta">WHITE FLAG = 0 // BLACK FLAG = 1 // NOT = 2 SOLDIERS, OTHERS = 3</span>
-          <span id="qin1-eval-badge" class="badge badge-brass">5G // 15 SOLDIERS</span>
+          <span class="panel-meta" style="color:#B8A88C">白羽令旗（阴·0） · 玄甲黑旗（阳·1） · 非门贰卒 · 余门叁卒</span>
+          <span id="qin1-eval-badge" class="badge badge-brass" style="border-color:#C89B54;color:#EBD19B;background:#0D0A09">5门 · 15卒</span>
         </div>
       </div>
 
-      <div class="panel-body qin1-body">
+      <div class="panel-body qin1-body" style="background:#0D0A09;font-family:${PALETTE.serif}">
         <div class="qin1-toolbar">
           <div class="qin1-toolbar-group">
-            <span class="kpi-label">Canonical Blueprints</span>
+            <span class="kpi-label" style="color:#C89B54">典藏军阵蓝图</span>
             <div class="qin1-bp-row" id="qin1-blueprints">
               ${blueprintButtons}
             </div>
@@ -738,84 +765,84 @@ export class Qin1Workbench {
         </div>
 
         <div class="qin1-controls-grid">
-          <div class="qin1-card">
-            <div class="decree-card-title">
-              <span>PRIMARY INPUT COMMAND BANNERS (IN[0..3])</span>
-              <span id="qin1-bp-desc" class="tag-muted"></span>
+          <div class="qin1-card" style="background:#15110E;border:1px solid #7A5A2B">
+            <div class="decree-card-title" style="color:#C89B54;border-bottom:1px solid rgba(200,155,84,0.22)">
+              <span>帅台主入令旗（甲／乙／丙／丁）</span>
+              <span id="qin1-bp-desc" style="color:#B8A88C;font-weight:400"></span>
             </div>
             <div id="qin1-input-flags" class="qin1-flag-strip"></div>
           </div>
 
-          <div class="qin1-card qin1-dispatch-card">
-            <div class="decree-card-title">
-              <span>AUTHORITATIVE SERVER EXECUTION</span>
-              <span class="tabular" id="qin1-cycles-readout">EVAL CYCLES: 1</span>
+          <div class="qin1-card qin1-dispatch-card" style="background:#15110E;border:1px solid #7A5A2B">
+            <div class="decree-card-title" style="color:#C89B54;border-bottom:1px solid rgba(200,155,84,0.22)">
+              <span>朝歌／咸阳中枢核定呈递</span>
+              <span class="tabular" id="qin1-cycles-readout" style="color:#B8A88C;font-family:${PALETTE.serif}">推演周天：1 轮</span>
             </div>
             <div class="row qin1-dispatch-row">
-              <label class="kpi-label" for="qin1-formation-name">Formation</label>
-              <input id="qin1-formation-name" class="input row-grow" type="text" maxlength="48" value="${escapeHtml(this.formationName)}" />
-              <label class="kpi-label" for="qin1-eval-cycles">Cycles</label>
-              <select id="qin1-eval-cycles" class="select qin1-cycles-select">
-                <option value="1" selected>1</option>
-                <option value="4">4</option>
-                <option value="16">16</option>
-                <option value="120">120</option>
+              <label class="kpi-label" for="qin1-formation-name" style="color:#B8A88C">军阵名号</label>
+              <input id="qin1-formation-name" class="input row-grow" type="text" maxlength="48" value="${escapeHtml(this.formationName)}" style="background:#0D0A09;border-color:#7A5A2B;color:#EFE6D5" />
+              <label class="kpi-label" for="qin1-eval-cycles" style="color:#B8A88C">轮数</label>
+              <select id="qin1-eval-cycles" class="select qin1-cycles-select" style="background:#0D0A09;border-color:#7A5A2B;color:#EFE6D5;font-family:${PALETTE.serif}">
+                <option value="1" selected>1 轮</option>
+                <option value="4">4 轮</option>
+                <option value="16">16 轮</option>
+                <option value="120">120 轮</option>
               </select>
             </div>
             <div class="row qin1-dispatch-actions">
-              <button id="qin1-btn-dispatch" class="btn btn-brass qin1-dispatch-btn" type="button">[ DISPATCH TO QIN-1 SERVER ENGINE ]</button>
+              <button id="qin1-btn-dispatch" class="btn btn-brass qin1-dispatch-btn" type="button" style="font-family:${PALETTE.serif};border-color:#C89B54;color:#EFE6D5;background:rgba(168,50,38,0.28);letter-spacing:0.06em">「 执大秦虎符传令 · 呈交秦皇御览 」</button>
             </div>
-            <div id="qin1-dispatch-status" class="qin1-status-line">Ready.</div>
+            <div id="qin1-dispatch-status" class="qin1-status-line" style="color:#B8A88C">虎符已备，静候传令。</div>
           </div>
         </div>
 
-        <div class="qin1-canvas-frame">
-          <div class="qin1-canvas-head">
-            <span class="panel-meta">SCHEMATIC // HUMAN FORMATION MATRIX &amp; LIGHT CAVALRY SYSTEM BUS</span>
-            <span id="qin1-canvas-meta" class="panel-meta">DAG COMBINATIONAL</span>
+        <div class="qin1-canvas-frame" style="border:1px solid #7A5A2B;background:#0D0A09">
+          <div class="qin1-canvas-head" style="background:#15110E;border-bottom:1px solid rgba(200,155,84,0.22)">
+            <span class="panel-meta" style="color:#C89B54">沙盘总览 · 玄甲旗阵与轻骑兵驿传总线</span>
+            <span id="qin1-canvas-meta" class="panel-meta" style="color:#B8A88C">组合阵法</span>
           </div>
           <canvas id="qin1-canvas" class="qin1-canvas"></canvas>
-          <div class="qin1-canvas-legend">
-            <span class="qin1-legend-item"><span class="qin1-swatch qin1-swatch-white"></span>0 = WHITE FLAG</span>
-            <span class="qin1-legend-item"><span class="qin1-swatch qin1-swatch-black"></span>1 = BLACK FLAG</span>
-            <span class="qin1-legend-item"><span class="qin1-swatch qin1-swatch-hiz"></span>Hi-Z = TRI-STATE</span>
-            <span class="qin1-legend-item"><span class="qin1-swatch qin1-swatch-fb"></span>FEEDBACK LOOP</span>
-            <span class="qin1-legend-right">NOTE: RESERVE TROOPS REPLACE EXHAUSTED FLAG-SOLDIERS AUTOMATICALLY</span>
+          <div class="qin1-canvas-legend" style="background:#15110E;border-top:1px solid rgba(200,155,84,0.22);color:#B8A88C">
+            <span class="qin1-legend-item"><span class="qin1-swatch" style="background:#EFE6D5;border:1px solid #B8A88C"></span>白羽令旗 (阴·0)</span>
+            <span class="qin1-legend-item"><span class="qin1-swatch" style="background:#110E0C;border:1px solid #C89B54"></span>玄甲黑旗 (阳·1)</span>
+            <span class="qin1-legend-item"><span class="qin1-swatch" style="background:#2A231B;border:1px dashed #B8A88C"></span>三态高阻 (悬)</span>
+            <span class="qin1-legend-item"><span class="qin1-swatch" style="background:#CC3E30"></span>时序回环总线</span>
+            <span class="qin1-legend-right" style="color:#7E6E56">注：后备士卒自动补位替换力竭旗手</span>
           </div>
         </div>
 
         <div class="qin1-lower-grid">
-          <div class="qin1-card">
-            <div class="decree-card-title">
-              <span>CUSTOM GATE COMPOSER</span>
+          <div class="qin1-card" style="background:#15110E;border:1px solid #7A5A2B">
+            <div class="decree-card-title" style="color:#C89B54;border-bottom:1px solid rgba(200,155,84,0.22)">
+              <span>军阵自编案台</span>
               <div class="row">
-                <select id="qin1-new-kind" class="select qin1-add-select">${kindOptions}</select>
-                <button id="qin1-btn-add-gate" class="btn btn-brass" type="button">+ ADD GATE</button>
+                <select id="qin1-new-kind" class="select qin1-add-select" style="background:#0D0A09;border-color:#7A5A2B;color:#EFE6D5;font-family:${PALETTE.serif}">${kindOptions}</select>
+                <button id="qin1-btn-add-gate" class="btn btn-brass" type="button" style="font-family:${PALETTE.serif};border-color:#C89B54;color:#EBD19B;background:#1D1712">「 增设门阵 」</button>
               </div>
             </div>
             <div class="table-wrap qin1-composer-wrap">
-              <table class="tech-table qin1-composer-table">
+              <table class="tech-table qin1-composer-table" style="font-family:${PALETTE.serif}">
                 <thead>
-                  <tr>
-                    <th>ID</th>
-                    <th>Gate Type</th>
-                    <th>Input A</th>
-                    <th>Input B / En</th>
-                    <th>Flag</th>
-                    <th>Output</th>
-                    <th>Edit</th>
+                  <tr style="color:#C89B54">
+                    <th>阵号</th>
+                    <th>门阵制式</th>
+                    <th>甲路入旗</th>
+                    <th>乙路／使能</th>
+                    <th>旗色</th>
+                    <th>出列</th>
+                    <th>调遣</th>
                   </tr>
                 </thead>
                 <tbody id="qin1-gates-tbody"></tbody>
               </table>
             </div>
-            <div id="qin1-validation-bar" class="qin1-validation-ok">NETLIST VALID</div>
+            <div id="qin1-validation-bar" class="qin1-validation-ok" style="color:#75B5A4">阵图合律</div>
           </div>
 
-          <div class="qin1-card">
-            <div class="decree-card-title">
-              <span>LOCAL EVALUATION VS SERVER COMMAND_ACK</span>
-              <span id="qin1-match-badge" class="badge">AWAITING RUN</span>
+          <div class="qin1-card" style="background:#15110E;border:1px solid #7A5A2B">
+            <div class="decree-card-title" style="color:#C89B54;border-bottom:1px solid rgba(200,155,84,0.22)">
+              <span>本案沙盘推演值 · 对校中枢核定真值</span>
+              <span id="qin1-match-badge" class="badge" style="font-family:${PALETTE.serif};border-color:#7A5A2B;color:#B8A88C;background:#0D0A09">尚待虎符回执</span>
             </div>
             <div id="qin1-verification-grid" class="qin1-verification-grid"></div>
           </div>
@@ -864,11 +891,10 @@ export class Qin1Workbench {
     for (const count of colCounts.values()) {
       if (count > maxRows) maxRows = count;
     }
-    return Math.max(320, Math.min(580, 96 + maxRows * 74));
+    return Math.max(336, Math.min(590, 102 + maxRows * 74));
   }
 
   private bindEvents(): void {
-    // Blueprint presets
     this.container.querySelectorAll<HTMLButtonElement>('.qin1-bp-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         const bpId = btn.dataset.bp;
@@ -876,25 +902,22 @@ export class Qin1Workbench {
       });
     });
 
-    // Formation ID input
     const nameInput = this.container.querySelector<HTMLInputElement>('#qin1-formation-name');
     nameInput?.addEventListener('input', () => {
       this.formationName = nameInput.value;
     });
 
-    // Eval cycles selector
     const cyclesSel = this.container.querySelector<HTMLSelectElement>('#qin1-eval-cycles');
     cyclesSel?.addEventListener('change', () => {
       this.evalCycles = Math.max(1, Math.min(10_000, Number(cyclesSel.value) || 1));
       const readout = this.container.querySelector('#qin1-cycles-readout');
-      if (readout) readout.textContent = `EVAL CYCLES: ${this.evalCycles}`;
+      if (readout) readout.textContent = `推演周天：${this.evalCycles} 轮`;
       this.recompute();
       this.renderEvalHeaders();
       this.renderGateComposer();
       this.renderVerificationSummary();
     });
 
-    // Add gate
     const newKindSel = this.container.querySelector<HTMLSelectElement>('#qin1-new-kind');
     newKindSel?.addEventListener('change', () => {
       this.newGateKind = newKindSel.value as LogicGateKind;
@@ -904,12 +927,10 @@ export class Qin1Workbench {
       this.addGate(this.newGateKind);
     });
 
-    // Dispatch button
     this.container.querySelector('#qin1-btn-dispatch')?.addEventListener('click', () => {
       this.dispatchCurrentCircuit();
     });
 
-    // Delegated primary input flag toggles
     this.container.querySelector('#qin1-input-flags')?.addEventListener('click', (ev) => {
       const btn = (ev.target as HTMLElement).closest<HTMLButtonElement>('[data-pi-idx]');
       if (!btn) return;
@@ -923,7 +944,6 @@ export class Qin1Workbench {
       this.renderVerificationSummary();
     });
 
-    // Delegated gate composer changes
     const tbody = this.container.querySelector('#qin1-gates-tbody');
     tbody?.addEventListener('change', (ev) => {
       const target = ev.target as HTMLSelectElement;
@@ -1022,7 +1042,6 @@ export class Qin1Workbench {
   private deleteGate(rowIdx: number): void {
     const removed = this.gates[rowIdx];
     this.gates.splice(rowIdx, 1);
-    // Clean dangling references to removed gate ID so netlist stays editable.
     for (const g of this.gates) {
       g.inputs = g.inputs.map((sig) =>
         sig.src === 'gate_output' && sig.idx === removed.gate_id
@@ -1037,7 +1056,7 @@ export class Qin1Workbench {
     this.recompute();
     if (!this.latestEval.valid) {
       this.dispatchStatus = 'ERROR';
-      this.dispatchMessage = `Cannot dispatch invalid netlist: ${this.latestEval.error}`;
+      this.dispatchMessage = `阵图违律，不可呈递：${this.latestEval.error}`;
       this.renderDispatchStatus();
       return;
     }
@@ -1062,12 +1081,11 @@ export class Qin1Workbench {
     if (outcome.status === 'SENT') {
       this.pendingSeq = outcome.seq;
       this.dispatchStatus = 'AWAITING_ACK';
-      this.dispatchMessage = `Transmitted TX #${outcome.seq} (${formationId}, ${this.latestEval.totalSoldiers} soldiers) — awaiting server ACK...`;
+      this.dispatchMessage = `虎符第 ${outcome.seq} 号传令已发（${formationId}，${this.latestEval.totalSoldiers} 名秦卒），静候中枢御览回执……`;
     } else if (outcome.status === 'ELEVATING') {
       this.pendingSeq = null;
       this.dispatchStatus = 'ELEVATING';
-      this.dispatchMessage =
-        'Auto-elevating session role from OBSERVATORY_WATCHER to SETTLEMENT_OPERATOR...';
+      this.dispatchMessage = '正在自观星值守自动晋授执旗司官衔……';
     } else {
       this.pendingSeq = null;
       this.dispatchStatus = 'ERROR';
@@ -1087,12 +1105,16 @@ export class Qin1Workbench {
 
   private renderBlueprintActiveState(): void {
     this.container.querySelectorAll<HTMLButtonElement>('.qin1-bp-btn').forEach((btn) => {
-      btn.classList.toggle('qin1-bp-active', btn.dataset.bp === this.activeBlueprintId);
+      const isActive = btn.dataset.bp === this.activeBlueprintId;
+      btn.classList.toggle('qin1-bp-active', isActive);
+      btn.style.borderColor = isActive ? PALETTE.gold : PALETTE.bronzeDim;
+      btn.style.background = isActive ? 'rgba(168,50,38,0.26)' : PALETTE.bgLacquer;
+      btn.style.color = isActive ? PALETTE.goldBright : PALETTE.textIvory;
     });
     const descEl = this.container.querySelector('#qin1-bp-desc');
     if (descEl) {
       const bp = QIN1_BLUEPRINTS.find((b) => b.id === this.activeBlueprintId);
-      descEl.textContent = bp ? bp.description : 'Custom user-composed gate netlist.';
+      descEl.textContent = bp ? bp.description : '自编旗阵图谱。';
     }
   }
 
@@ -1103,14 +1125,20 @@ export class Qin1Workbench {
     host.innerHTML = this.primaryInputs
       .map((bit, idx) => {
         const isBlack = bit === 1;
+        const btnStyle = isBlack
+          ? `border-color:#C89B54;background:#110E0C;color:#EBD19B;font-family:${PALETTE.serif}`
+          : `border-color:#B8A88C;background:#241F1A;color:#EFE6D5;font-family:${PALETTE.serif}`;
+        const clothStyle = isBlack
+          ? 'background:#110E0C;color:#EBD19B;border:1px solid #C89B54;box-shadow:inset 0 0 0 1px #A83226'
+          : 'background:#EFE6D5;color:#15110E;border:1px solid #B8A88C';
         return `
-          <button class="qin1-flag-btn ${isBlack ? 'qin1-flag-btn-black' : 'qin1-flag-btn-white'}" data-pi-idx="${idx}" type="button">
+          <button class="qin1-flag-btn ${isBlack ? 'qin1-flag-btn-black' : 'qin1-flag-btn-white'}" data-pi-idx="${idx}" type="button" style="${btnStyle}">
             <span class="qin1-flag-pole">
-              <span class="qin1-flag-cloth ${isBlack ? 'is-black' : 'is-white'}">${bit}</span>
+              <span class="qin1-flag-cloth" style="${clothStyle}">${bit}</span>
             </span>
             <span class="qin1-flag-meta">
-              <span class="qin1-flag-pin">IN[${idx}] // ${escapeHtml(pinLabels[idx])}</span>
-              <span class="qin1-flag-name">${isBlack ? 'BLACK FLAG (1)' : 'WHITE FLAG (0)'}</span>
+              <span class="qin1-flag-pin" style="color:${isBlack ? '#C89B54' : '#B8A88C'}">帅令${idx} · ${escapeHtml(pinLabels[idx])}</span>
+              <span class="qin1-flag-name">${isBlack ? '玄甲黑旗 (阳·1)' : '白羽令旗 (阴·0)'}</span>
             </span>
           </button>
         `;
@@ -1119,30 +1147,34 @@ export class Qin1Workbench {
   }
 
   private renderEvalHeaders(): void {
-    const badge = this.container.querySelector('#qin1-eval-badge');
+    const badge = this.container.querySelector<HTMLElement>('#qin1-eval-badge');
     if (badge) {
-      badge.textContent = `${this.latestEval.gateCount}G // ${this.latestEval.totalSoldiers} SOLDIERS`;
+      badge.textContent = `${this.latestEval.gateCount}门 · ${this.latestEval.totalSoldiers}名秦卒`;
       badge.className = `badge ${this.latestEval.valid ? 'badge-brass' : 'badge-alert'}`;
+      badge.style.borderColor = this.latestEval.valid ? PALETTE.gold : PALETTE.vermilion;
+      badge.style.color = this.latestEval.valid ? PALETTE.goldBright : PALETTE.textIvory;
     }
     const meta = this.container.querySelector('#qin1-canvas-meta');
     if (meta) {
       if (!this.latestEval.valid) {
-        meta.textContent = 'INVALID NETLIST';
+        meta.textContent = '阵图违律';
       } else if (this.latestEval.isSequentialFeedback) {
-        meta.textContent = `SEQUENTIAL FEEDBACK // ${this.evalCycles} CYCLE(S)`;
+        meta.textContent = `时序回环阵 · 演 ${this.evalCycles} 轮`;
       } else {
-        meta.textContent = `DAG COMBINATIONAL // ${this.latestEval.maxLayer + 1} LAYER(S) // ${this.evalCycles} CYCLE(S)`;
+        meta.textContent = `组合阵法 · ${this.latestEval.maxLayer + 1} 层军列 · 演 ${this.evalCycles} 轮`;
       }
     }
-    const valBar = this.container.querySelector('#qin1-validation-bar');
+    const valBar = this.container.querySelector<HTMLElement>('#qin1-validation-bar');
     if (valBar) {
       if (this.latestEval.valid) {
         valBar.className = 'qin1-validation-ok';
+        valBar.style.color = PALETTE.celadon;
         const bits = this.latestEval.outputBits.join('');
-        valBar.textContent = `LOCAL VALID // ${this.latestEval.gateCount} GATES, ${this.latestEval.totalSoldiers} SOLDIERS // OUT=[${bits}] (LSB-FIRST) = ${this.latestEval.outputUnsignedValue.toString()}`;
+        valBar.textContent = `阵图合律 · ${this.latestEval.gateCount} 门 ${this.latestEval.totalSoldiers} 名秦卒 · 出列［${bits}］（低位序）＝ ${this.latestEval.outputUnsignedValue.toString()}`;
       } else {
         valBar.className = 'qin1-validation-err';
-        valBar.textContent = `VALIDATION ERROR // ${this.latestEval.error ?? 'Unknown error'}`;
+        valBar.style.color = PALETTE.vermilion;
+        valBar.textContent = `阵图违律 · ${this.latestEval.error ?? '未知谬误'}`;
       }
     }
   }
@@ -1152,7 +1184,7 @@ export class Qin1Workbench {
     if (!tbody) return;
 
     if (this.gates.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="7" class="tag-muted" style="text-align:center;padding:12px">No gates in formation. Use + ADD GATE or pick a canonical blueprint.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="7" style="color:#7E6E56;text-align:center;padding:12px">当前空阵，请点选「增设门阵」或载入典藏军阵蓝图。</td></tr>`;
       return;
     }
 
@@ -1161,39 +1193,40 @@ export class Qin1Workbench {
         const val = this.latestEval.gateValues.get(gate.gate_id);
         const flagPill =
           val === undefined
-            ? '<span class="qin1-pill-hiz">--</span>'
+            ? '<span class="qin1-pill-hiz" style="color:#7E6E56">--</span>'
             : val === null
-              ? '<span class="qin1-pill-hiz">Hi-Z</span>'
+              ? '<span class="qin1-pill-hiz" style="border:1px dashed #B8A88C;color:#B8A88C">悬·高阻</span>'
               : val === 1
-                ? '<span class="qin1-pill-black">1 BLK</span>'
-                : '<span class="qin1-pill-white">0 WHT</span>';
+                ? '<span style="display:inline-block;padding:1px 6px;background:#110E0C;border:1px solid #C89B54;color:#EBD19B;font-size:10px">阳·1 玄甲</span>'
+                : '<span style="display:inline-block;padding:1px 6px;background:#EFE6D5;border:1px solid #B8A88C;color:#15110E;font-size:10px">阴·0 白羽</span>';
 
         const outPos = this.latestEval.outputGateIds.indexOf(gate.gate_id);
-        const outBtnLabel = gate.is_output && outPos >= 0 ? `OUT[${outPos}]` : gate.is_output ? 'OUT' : 'INT';
+        const outBtnLabel = gate.is_output && outPos >= 0 ? `出列[${outPos}]` : gate.is_output ? '出列' : '内传';
 
         const kindOpts = ALL_GATE_KINDS.map(
           (k) =>
-            `<option value="${k}"${k === gate.kind ? ' selected' : ''}>${k} (${gateSoldierCount(k)}S)</option>`,
+            `<option value="${k}"${k === gate.kind ? ' selected' : ''}>${escapeHtml(formatGateOptionCn(k))}</option>`,
         ).join('');
 
-        const inp0Html = `<select class="select qin1-cell-select" data-gate-idx="${idx}" data-role="inp0">${this.buildSignalOptions(gate.inputs[0], gate.gate_id)}</select>`;
+        const selectStyle = `background:#0D0A09;border-color:#7A5A2B;color:#EFE6D5;font-family:${PALETTE.serif}`;
+        const inp0Html = `<select class="select qin1-cell-select" data-gate-idx="${idx}" data-role="inp0" style="${selectStyle}">${this.buildSignalOptions(gate.inputs[0], gate.gate_id)}</select>`;
         const inp1Html =
           gate.kind === 'NOT'
-            ? '<span class="tag-muted">N/A (2S)</span>'
-            : `<select class="select qin1-cell-select" data-gate-idx="${idx}" data-role="inp1">${this.buildSignalOptions(gate.inputs[1] ?? { src: 'const_bit', idx: 0 }, gate.gate_id)}</select>`;
+            ? '<span style="color:#7E6E56">免接（贰卒）</span>'
+            : `<select class="select qin1-cell-select" data-gate-idx="${idx}" data-role="inp1" style="${selectStyle}">${this.buildSignalOptions(gate.inputs[1] ?? { src: 'const_bit', idx: 0 }, gate.gate_id)}</select>`;
 
         return `
           <tr>
-            <td class="tag-solar">G${gate.gate_id}</td>
-            <td><select class="select qin1-cell-select" data-gate-idx="${idx}" data-role="kind">${kindOpts}</select></td>
+            <td style="color:#C89B54">门${gate.gate_id}</td>
+            <td><select class="select qin1-cell-select" data-gate-idx="${idx}" data-role="kind" style="${selectStyle}">${kindOpts}</select></td>
             <td>${inp0Html}</td>
             <td>${inp1Html}</td>
             <td>${flagPill}</td>
             <td>
-              <button class="btn qin1-mini-btn ${gate.is_output ? 'btn-brass' : ''}" data-gate-idx="${idx}" data-action="toggle-out" type="button">${outBtnLabel}</button>
+              <button class="btn qin1-mini-btn ${gate.is_output ? 'btn-brass' : ''}" data-gate-idx="${idx}" data-action="toggle-out" type="button" style="font-family:${PALETTE.serif};${gate.is_output ? 'border-color:#C89B54;color:#EBD19B;background:rgba(168,50,38,0.2)' : 'border-color:#7A5A2B;color:#B8A88C;background:#0D0A09'}">${outBtnLabel}</button>
             </td>
             <td>
-              <button class="btn btn-danger qin1-mini-btn" data-gate-idx="${idx}" data-action="delete" type="button">DEL</button>
+              <button class="btn btn-danger qin1-mini-btn" data-gate-idx="${idx}" data-action="delete" type="button" style="font-family:${PALETTE.serif};border-color:#A83226;color:#EFE6D5;background:rgba(168,50,38,0.22)">撤阵</button>
             </td>
           </tr>
         `;
@@ -1208,15 +1241,15 @@ export class Qin1Workbench {
     for (let i = 0; i < PRIMARY_INPUT_COUNT; i += 1) {
       const sel = selected.src === 'primary_input' && selected.idx === i ? ' selected' : '';
       parts.push(
-        `<option value="pi:${i}"${sel}>IN[${i}] (${escapeHtml(pinLabels[i])})</option>`,
+        `<option value="pi:${i}"${sel}>帅令${i}（${escapeHtml(pinLabels[i])}）</option>`,
       );
     }
 
     parts.push(
-      `<option value="c:0"${selected.src === 'const_bit' && selected.idx === 0 ? ' selected' : ''}>CONST 0 (WHITE)</option>`,
+      `<option value="c:0"${selected.src === 'const_bit' && selected.idx === 0 ? ' selected' : ''}>常阴 0（白羽）</option>`,
     );
     parts.push(
-      `<option value="c:1"${selected.src === 'const_bit' && selected.idx === 1 ? ' selected' : ''}>CONST 1 (BLACK)</option>`,
+      `<option value="c:1"${selected.src === 'const_bit' && selected.idx === 1 ? ' selected' : ''}>常阳 1（玄甲）</option>`,
     );
 
     const priorGates = this.gates.filter((g) => g.gate_id < currentGateId);
@@ -1224,31 +1257,35 @@ export class Qin1Workbench {
 
     for (const g of priorGates) {
       const sel = selected.src === 'gate_output' && selected.idx === g.gate_id ? ' selected' : '';
-      parts.push(`<option value="g:${g.gate_id}"${sel}>G${g.gate_id} (${g.kind})</option>`);
+      parts.push(`<option value="g:${g.gate_id}"${sel}>门${g.gate_id}（${formatGateNameCn(g.kind)}）</option>`);
     }
     for (const g of laterGates) {
       const sel = selected.src === 'gate_output' && selected.idx === g.gate_id ? ' selected' : '';
-      parts.push(`<option value="g:${g.gate_id}"${sel}>G${g.gate_id} (${g.kind}) [FB]</option>`);
+      parts.push(`<option value="g:${g.gate_id}"${sel}>门${g.gate_id}（${formatGateNameCn(g.kind)} · 回环）</option>`);
     }
 
     return parts.join('');
   }
 
   private renderDispatchStatus(): void {
-    const statusEl = this.container.querySelector('#qin1-dispatch-status');
+    const statusEl = this.container.querySelector<HTMLElement>('#qin1-dispatch-status');
     if (!statusEl) return;
     statusEl.textContent = this.dispatchMessage;
     statusEl.className = 'qin1-status-line';
-    if (this.dispatchStatus === 'VERIFIED') statusEl.classList.add('ack-ok');
-    else if (this.dispatchStatus === 'ERROR') statusEl.classList.add('ack-err');
-    else if (this.dispatchStatus === 'ELEVATING' || this.dispatchStatus === 'AWAITING_ACK') {
-      statusEl.classList.add('tag-solar');
+    if (this.dispatchStatus === 'VERIFIED') {
+      statusEl.style.color = PALETTE.celadon;
+    } else if (this.dispatchStatus === 'ERROR') {
+      statusEl.style.color = PALETTE.vermilion;
+    } else if (this.dispatchStatus === 'ELEVATING' || this.dispatchStatus === 'AWAITING_ACK') {
+      statusEl.style.color = PALETTE.goldBright;
+    } else {
+      statusEl.style.color = PALETTE.textMuted;
     }
   }
 
   private renderVerificationSummary(): void {
     const grid = this.container.querySelector('#qin1-verification-grid');
-    const matchBadge = this.container.querySelector('#qin1-match-badge');
+    const matchBadge = this.container.querySelector<HTMLElement>('#qin1-match-badge');
     if (!grid || !matchBadge) return;
 
     const localBits = this.latestEval.valid ? this.latestEval.outputBits.join('') : '--';
@@ -1260,56 +1297,68 @@ export class Qin1Workbench {
 
     const srv = this.lastAck?.circuitEval ?? null;
     if (!srv) {
-      matchBadge.textContent = this.dispatchStatus === 'AWAITING_ACK' ? 'AWAITING ACK' : 'LOCAL ONLY';
+      matchBadge.textContent = this.dispatchStatus === 'AWAITING_ACK' ? '静候中枢回执' : '本案沙盘推演';
       matchBadge.className = 'badge';
+      matchBadge.style.borderColor = PALETTE.bronzeDim;
+      matchBadge.style.color = PALETTE.textMuted;
+      matchBadge.style.background = PALETTE.bgLacquer;
     } else {
       const sameBits = srv.output_bits.join('') === localBits;
       const sameSoldiers = srv.total_soldiers === this.latestEval.totalSoldiers;
       const sameFormation =
         this.lastDispatchedFormationId === null || srv.formation_id === this.lastDispatchedFormationId;
       if (sameFormation && sameBits && sameSoldiers && this.latestEval.valid) {
-        matchBadge.textContent = 'LOCAL == SERVER [EXACT]';
+        matchBadge.textContent = '双验合符 · 毫厘不差';
         matchBadge.className = 'badge badge-stable';
+        matchBadge.style.borderColor = PALETTE.jade;
+        matchBadge.style.color = PALETTE.celadon;
+        matchBadge.style.background = PALETTE.bgLacquer;
       } else if (!sameFormation) {
-        matchBadge.textContent = 'PRIOR RUN SHOWN';
+        matchBadge.textContent = '往次御览旧档';
         matchBadge.className = 'badge badge-brass';
+        matchBadge.style.borderColor = PALETTE.gold;
+        matchBadge.style.color = PALETTE.goldBright;
+        matchBadge.style.background = PALETTE.bgLacquer;
       } else {
-        matchBadge.textContent = 'DIFF FROM LOCAL';
+        matchBadge.textContent = '推演与中枢有异';
         matchBadge.className = 'badge badge-chaotic';
+        matchBadge.style.borderColor = PALETTE.vermilion;
+        matchBadge.style.color = PALETTE.textIvory;
+        matchBadge.style.background = 'rgba(168,50,38,0.28)';
       }
     }
 
     grid.innerHTML = `
-      <div class="qin1-verify-pane">
-        <div class="qin1-verify-title">LOCAL SIMULATOR PREVIEW</div>
-        <div class="qin1-kv"><span>Gates</span><span>${this.latestEval.gateCount}</span></div>
-        <div class="qin1-kv"><span>Total Soldiers</span><span>${this.latestEval.totalSoldiers}</span></div>
-        <div class="qin1-kv"><span>Output Bits (LSB)</span><span>[${localBits}]</span></div>
-        <div class="qin1-kv"><span>Binary (MSB)</span><span>${localMsb}</span></div>
-        <div class="qin1-kv"><span>Unsigned Value</span><span class="tag-solar">${localVal}</span></div>
-        <div class="qin1-kv"><span>Topology</span><span>${this.latestEval.isSequentialFeedback ? 'SEQUENTIAL' : 'DAG'}</span></div>
+      <div class="qin1-verify-pane" style="background:#0D0A09;border:1px solid #7A5A2B">
+        <div class="qin1-verify-title" style="color:#C89B54;border-bottom:1px solid rgba(200,155,84,0.2)">本案沙盘推演值</div>
+        <div class="qin1-kv"><span>门阵总数</span><span style="color:#EFE6D5">${this.latestEval.gateCount}</span></div>
+        <div class="qin1-kv"><span>秦卒编制</span><span style="color:#EFE6D5">${this.latestEval.totalSoldiers}</span></div>
+        <div class="qin1-kv"><span>出列旗位（低位序）</span><span style="color:#EFE6D5">［${localBits}］</span></div>
+        <div class="qin1-kv"><span>高位序记法</span><span style="color:#B8A88C">${localMsb}</span></div>
+        <div class="qin1-kv"><span>无符号算值</span><span style="color:#EBD19B;font-weight:600">${localVal}</span></div>
+        <div class="qin1-kv"><span>阵法拓扑</span><span style="color:#B8A88C">${this.latestEval.isSequentialFeedback ? '时序回环' : '无环组合'}</span></div>
       </div>
 
-      <div class="qin1-verify-pane ${srv ? 'qin1-verify-pane-active' : ''}">
-        <div class="qin1-verify-title">SERVER COMMAND_ACK (AUTHORITATIVE)</div>
+      <div class="qin1-verify-pane ${srv ? 'qin1-verify-pane-active' : ''}" style="background:#0D0A09;border:1px solid ${srv ? '#C89B54' : '#7A5A2B'}">
+        <div class="qin1-verify-title" style="color:#C89B54;border-bottom:1px solid rgba(200,155,84,0.2)">朝歌／咸阳中枢核定真值</div>
         ${
           srv
             ? `
-              <div class="qin1-kv"><span>Formation ID</span><span>${escapeHtml(srv.formation_id)}</span></div>
-              <div class="qin1-kv"><span>Gates / Soldiers</span><span>${srv.gate_count} / ${srv.total_soldiers}</span></div>
-              <div class="qin1-kv"><span>Output Bits (LSB)</span><span>[${srv.output_bits.join('')}]</span></div>
-              <div class="qin1-kv"><span>Unsigned Value</span><span class="ack-ok">${srv.output_unsigned_value}</span></div>
-              <div class="qin1-kv"><span>Faults Corrected</span><span class="${srv.soldier_faults_corrected > 0 ? 'tag-omen' : 'tag-muted'}">${srv.soldier_faults_corrected}</span></div>
-              <div class="qin1-kv"><span>ACK Seq / Code</span><span>#${this.lastAck?.clientSeq ?? '--'} / ${escapeHtml(this.lastAck?.code ?? '')}</span></div>
+              <div class="qin1-kv"><span>军阵号</span><span style="color:#EFE6D5">${escapeHtml(srv.formation_id)}</span></div>
+              <div class="qin1-kv"><span>门阵 ／ 秦卒</span><span style="color:#EFE6D5">${srv.gate_count} ／ ${srv.total_soldiers}</span></div>
+              <div class="qin1-kv"><span>出列旗位（低位序）</span><span style="color:#EFE6D5">［${srv.output_bits.join('')}］</span></div>
+              <div class="qin1-kv"><span>核定无符号值</span><span style="color:#75B5A4;font-weight:600">${srv.output_unsigned_value}</span></div>
+              <div class="qin1-kv"><span>错旗补位人次</span><span style="color:${srv.soldier_faults_corrected > 0 ? '#CC3E30' : '#B8A88C'}">${srv.soldier_faults_corrected}</span></div>
+              <div class="qin1-kv"><span>回执号 ／ 律码</span><span style="color:#B8A88C">#${this.lastAck?.clientSeq ?? '--'} ／ ${escapeHtml(this.lastAck?.code ?? '')}</span></div>
             `
-            : `<div class="qin1-verify-empty">Press [ DISPATCH TO QIN-1 SERVER ENGINE ] to execute on the authoritative Rust epoch-engine.</div>`
+            : `<div class="qin1-verify-empty" style="color:#7E6E56">请执上方「执大秦虎符传令 · 呈交秦皇御览」，由朝歌／咸阳权威中枢实算复核。</div>`
         }
       </div>
     `;
   }
 
   /* ======================================================================
-   * High-DPI Canvas Formation Schematic & Light Cavalry System Bus Renderer
+   * High-DPI Canvas Formation Schematic & 轻骑兵驿传总线 Renderer
    * ====================================================================== */
 
   private drawSchematicCanvas(timeSec: number): void {
@@ -1324,48 +1373,57 @@ export class Qin1Workbench {
     ctx.save();
     ctx.scale(dpr, dpr);
 
-    // 1. Background obsidian slate + drafting millimeter grid
-    ctx.fillStyle = PALETTE.bgSlate;
+    // 1. Deep Black Lacquer background + Xuan Ink inner plate + gold drafting grid
+    ctx.fillStyle = PALETTE.bgLacquer;
     ctx.fillRect(0, 0, w, h);
+
+    ctx.fillStyle = PALETTE.bgXuanInk;
+    ctx.fillRect(10, 10, w - 20, h - 20);
 
     ctx.strokeStyle = PALETTE.gridMinor;
     ctx.lineWidth = 1;
     ctx.beginPath();
-    for (let x = 24; x < w; x += 24) {
-      ctx.moveTo(x + 0.5, 0);
-      ctx.lineTo(x + 0.5, h);
+    for (let x = 28; x < w - 12; x += 24) {
+      ctx.moveTo(x + 0.5, 10);
+      ctx.lineTo(x + 0.5, h - 10);
     }
-    for (let y = 24; y < h; y += 24) {
-      ctx.moveTo(0, y + 0.5);
-      ctx.lineTo(w, y + 0.5);
+    for (let y = 28; y < h - 12; y += 24) {
+      ctx.moveTo(10, y + 0.5);
+      ctx.lineTo(w - 10, y + 0.5);
     }
     ctx.stroke();
 
     ctx.strokeStyle = PALETTE.gridMajor;
     ctx.beginPath();
-    for (let x = 96; x < w; x += 96) {
-      ctx.moveTo(x + 0.5, 0);
-      ctx.lineTo(x + 0.5, h);
+    for (let x = 100; x < w - 12; x += 96) {
+      ctx.moveTo(x + 0.5, 10);
+      ctx.lineTo(x + 0.5, h - 10);
     }
-    for (let y = 96; y < h; y += 96) {
-      ctx.moveTo(0, y + 0.5);
-      ctx.lineTo(w, y + 0.5);
+    for (let y = 100; y < h - 12; y += 96) {
+      ctx.moveTo(10, y + 0.5);
+      ctx.lineTo(w - 10, y + 0.5);
     }
     ctx.stroke();
 
-    // Subtle brass corner brackets
-    this.drawCornerBrackets(ctx, 8, 8, w - 16, h - 16, 10);
+    // Double bronze border + 4-corner fretwork (四角回纹角花)
+    ctx.strokeStyle = PALETTE.bronzeDim;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(6.5, 6.5, w - 13, h - 13);
+    ctx.strokeStyle = PALETTE.gold;
+    ctx.lineWidth = 0.85;
+    ctx.strokeRect(10.5, 10.5, w - 21, h - 21);
+    drawBronzeFretworkCorners(ctx, 6.5, 6.5, w - 13, h - 13, 13);
 
     // Zone layout measurements
-    const padX = Math.max(18, Math.min(28, w * 0.025));
-    const headerY = 26;
-    const busFooterY = h - 22;
-    const workTop = 44;
+    const padX = Math.max(22, Math.min(32, w * 0.028));
+    const headerY = 28;
+    const busFooterY = h - 26;
+    const workTop = 48;
     const workBottom = busFooterY - 12;
     const workH = Math.max(160, workBottom - workTop);
 
-    const leftColW = Math.min(138, Math.max(96, w * 0.14));
-    const rightColW = Math.min(168, Math.max(118, w * 0.17));
+    const leftColW = Math.min(144, Math.max(100, w * 0.145));
+    const rightColW = Math.min(170, Math.max(120, w * 0.175));
     const leftX = padX;
     const rightX = w - padX - rightColW;
     const midLeft = leftX + leftColW + 28;
@@ -1373,25 +1431,25 @@ export class Qin1Workbench {
     const midW = Math.max(180, midRight - midLeft);
 
     // Vertical divider guides
-    ctx.strokeStyle = 'rgba(140, 106, 61, 0.25)';
-    ctx.setLineDash([3, 4]);
+    ctx.strokeStyle = 'rgba(200, 155, 84, 0.25)';
+    ctx.setLineDash([4, 4]);
     ctx.beginPath();
-    ctx.moveTo(leftX + leftColW + 12, headerY - 8);
-    ctx.lineTo(leftX + leftColW + 12, busFooterY - 6);
-    ctx.moveTo(rightX - 12, headerY - 8);
-    ctx.lineTo(rightX - 12, busFooterY - 6);
+    ctx.moveTo(leftX + leftColW + 12, headerY - 6);
+    ctx.lineTo(leftX + leftColW + 12, busFooterY - 8);
+    ctx.moveTo(rightX - 12, headerY - 6);
+    ctx.lineTo(rightX - 12, busFooterY - 8);
     ctx.stroke();
     ctx.setLineDash([]);
 
     // Zone headers
-    ctx.font = '600 9.5px "JetBrains Mono", "SF Mono", ui-monospace, monospace';
-    ctx.fillStyle = PALETTE.brassDim;
+    ctx.font = `600 10px ${PALETTE.serif}`;
+    ctx.fillStyle = PALETTE.gold;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText('CMD BANNERS', leftX, headerY);
-    ctx.fillText('HUMAN FORMATION MATRIX (GATES & SOLDIERS)', midLeft, headerY);
+    ctx.fillText('帅台令旗', leftX, headerY);
+    ctx.fillText('玄甲旗阵（门阵与秦卒编制）', midLeft, headerY);
     ctx.textAlign = 'right';
-    ctx.fillText('OUTPUT REGISTER', w - padX, headerY);
+    ctx.fillText('虎符出列总成', w - padX, headerY);
 
     // 2. Primary input command banners (Left column)
     const pinLabels = this.getCurrentPinLabels();
@@ -1402,25 +1460,24 @@ export class Qin1Workbench {
       const val = this.primaryInputs[i];
       const bx = leftX;
       const bw = leftColW;
-      const bh = Math.min(46, Math.max(36, inputStep - 12));
+      const bh = Math.min(48, Math.max(36, inputStep - 12));
       const by = cy - bh / 2;
 
-      ctx.fillStyle = PALETTE.bgPanel;
+      ctx.fillStyle = val === 1 ? '#110E0C' : '#1D1712';
       ctx.fillRect(bx, by, bw, bh);
-      ctx.strokeStyle = val === 1 ? PALETTE.brass : PALETTE.borderStrong;
-      ctx.lineWidth = val === 1 ? 1.25 : 1;
+      ctx.strokeStyle = val === 1 ? PALETTE.gold : PALETTE.bronzeDim;
+      ctx.lineWidth = val === 1 ? 1.35 : 1;
       ctx.strokeRect(bx + 0.5, by + 0.5, bw - 1, bh - 1);
 
-      // Draw crisp monochrome flag icon on pole
-      this.drawFlagIcon(ctx, bx + 12, cy, 16, val);
+      this.drawFlagIcon(ctx, bx + 11, cy, 16, val);
 
       ctx.textAlign = 'left';
-      ctx.fillStyle = PALETTE.textPrimary;
-      ctx.font = '600 10px "JetBrains Mono", ui-monospace, monospace';
-      ctx.fillText(`IN[${i}]`, bx + 36, cy - 6);
-      ctx.fillStyle = PALETTE.textMuted;
-      ctx.font = '400 9px "JetBrains Mono", ui-monospace, monospace';
-      ctx.fillText(pinLabels[i], bx + 36, cy + 7);
+      ctx.fillStyle = PALETTE.textIvory;
+      ctx.font = `600 10px ${PALETTE.serif}`;
+      ctx.fillText(`令${i} · ${pinLabels[i]}`, bx + 34, cy - 6);
+      ctx.fillStyle = val === 1 ? PALETTE.goldBright : PALETTE.textMuted;
+      ctx.font = `400 8.5px ${PALETTE.serif}`;
+      ctx.fillText(val === 1 ? '玄甲黑旗 (阳·1)' : '白羽令旗 (阴·0)', bx + 34, cy + 7);
 
       inputPorts.push({ x: bx + bw, y: cy });
     }
@@ -1434,7 +1491,7 @@ export class Qin1Workbench {
     }
 
     const colSlotW = midW / layersCount;
-    const gateBoxW = Math.min(138, Math.max(94, colSlotW - 28));
+    const gateBoxW = Math.min(144, Math.max(96, colSlotW - 28));
     const gateLayoutById = new Map<number, GateBoxLayout>();
 
     for (let l = 0; l < layersCount; l += 1) {
@@ -1442,7 +1499,7 @@ export class Qin1Workbench {
       if (colGates.length === 0) continue;
       const cx = midLeft + colSlotW * (l + 0.5);
       const rowStep = workH / colGates.length;
-      const boxH = Math.min(62, Math.max(46, rowStep - 12));
+      const boxH = Math.min(64, Math.max(48, rowStep - 12));
 
       for (let r = 0; r < colGates.length; r += 1) {
         const g = colGates[r];
@@ -1475,7 +1532,7 @@ export class Qin1Workbench {
     // 4. Layout Output Register slots (Right Column)
     const outIds = this.latestEval.outputGateIds;
     const outSlots: { gateId: number; bitIdx: number; port: Point; y: number; h: number }[] = [];
-    const registerBlockH = Math.max(100, workH - 68);
+    const registerBlockH = Math.max(100, workH - 72);
     const outCount = Math.max(1, outIds.length);
     const outStep = registerBlockH / outCount;
 
@@ -1491,7 +1548,7 @@ export class Qin1Workbench {
       });
     }
 
-    // 5. Build orthogonal Light Cavalry System Bus traces
+    // 5. Build orthogonal 轻骑兵驿传总线 traces
     const traces: WireTrace[] = [];
 
     for (const layout of gateLayoutById.values()) {
@@ -1533,7 +1590,7 @@ export class Qin1Workbench {
               phaseSeed: (g.gate_id * 0.91 + sig.idx * 0.37) % 1,
             });
           } else {
-            const midX = (srcLayout.outPort.x + dst.x) * 0.5 + ((i - 0.5) * 6);
+            const midX = (srcLayout.outPort.x + dst.x) * 0.5 + (i - 0.5) * 6;
             traces.push({
               points: buildManhattan(srcLayout.outPort, dst, midX),
               signal: val,
@@ -1545,7 +1602,6 @@ export class Qin1Workbench {
       }
     }
 
-    // Output register traces
     for (const slot of outSlots) {
       const srcLayout = gateLayoutById.get(slot.gateId);
       if (!srcLayout) continue;
@@ -1559,12 +1615,10 @@ export class Qin1Workbench {
       });
     }
 
-    // Draw traces first (behind boxes)
     for (const tr of traces) {
       this.drawWireTrace(ctx, tr);
     }
 
-    // Draw animated Light Cavalry courier pulses along traces
     for (const tr of traces) {
       this.drawCavalryPulse(ctx, tr, timeSec);
     }
@@ -1572,7 +1626,6 @@ export class Qin1Workbench {
     // 6. Draw Gate Formation Units with exact 2 or 3 soldier cells
     for (const layout of gateLayoutById.values()) {
       const g = layout.gate;
-      // Draw crisp stub badge for grounded/constant inputs (e.g. Cin=0 on 2-bit adder)
       for (let i = 0; i < g.inputs.length; i += 1) {
         const sig = g.inputs[i];
         const dst = layout.inPorts[i];
@@ -1590,7 +1643,7 @@ export class Qin1Workbench {
         ctx.lineWidth = 1;
         ctx.strokeRect(stubX - 3.5, dst.y - 4.5, 9, 9);
         ctx.fillStyle = sig.idx === 1 ? PALETTE.blackFlagText : PALETTE.whiteFlagText;
-        ctx.font = '700 7px "JetBrains Mono", ui-monospace, monospace';
+        ctx.font = `700 7px ${PALETTE.serif}`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(String(sig.idx & 1), stubX + 1, dst.y + 0.5);
@@ -1603,9 +1656,9 @@ export class Qin1Workbench {
       const val = this.latestEval.gateValues.get(slot.gateId) ?? 0;
       const bx = rightX;
       const bw = rightColW;
-      ctx.fillStyle = PALETTE.bgPanel;
+      ctx.fillStyle = PALETTE.bgLacquer;
       ctx.fillRect(bx, slot.y, bw, slot.h);
-      ctx.strokeStyle = val === 1 ? PALETTE.brass : PALETTE.borderStrong;
+      ctx.strokeStyle = val === 1 ? PALETTE.gold : PALETTE.bronzeDim;
       ctx.lineWidth = val === 1 ? 1.4 : 1;
       ctx.strokeRect(bx + 0.5, slot.y + 0.5, bw - 1, slot.h - 1);
 
@@ -1613,62 +1666,62 @@ export class Qin1Workbench {
       this.drawFlagIcon(ctx, bx + 12, cy, 14, val);
 
       ctx.textAlign = 'left';
-      ctx.fillStyle = PALETTE.textPrimary;
-      ctx.font = '600 10px "JetBrains Mono", ui-monospace, monospace';
-      ctx.fillText(`OUT[${slot.bitIdx}]`, bx + 34, cy - 5);
+      ctx.fillStyle = PALETTE.textIvory;
+      ctx.font = `600 10px ${PALETTE.serif}`;
+      ctx.fillText(`出列[${slot.bitIdx}]`, bx + 34, cy - 5);
       ctx.fillStyle = PALETTE.textMuted;
-      ctx.font = '400 8.5px "JetBrains Mono", ui-monospace, monospace';
-      const valLabel = val === null ? 'Hi-Z' : val === 1 ? 'BLK=1' : 'WHT=0';
-      ctx.fillText(`<- G${slot.gateId} // ${valLabel}`, bx + 34, cy + 7);
+      ctx.font = `400 8.5px ${PALETTE.serif}`;
+      const valLabel = val === null ? '悬·高阻' : val === 1 ? '玄甲=1' : '白羽=0';
+      ctx.fillText(`源自门${slot.gateId} · ${valLabel}`, bx + 34, cy + 7);
     }
 
     // Unsigned readout summary plate at bottom-right
     const sumY = workTop + registerBlockH + 8;
-    const sumH = Math.max(50, workBottom - sumY);
-    ctx.fillStyle = '#0B1018';
+    const sumH = Math.max(52, workBottom - sumY);
+    ctx.fillStyle = PALETTE.bgLacquer;
     ctx.fillRect(rightX, sumY, rightColW, sumH);
-    ctx.strokeStyle = PALETTE.brassDim;
+    ctx.strokeStyle = PALETTE.gold;
     ctx.lineWidth = 1;
     ctx.strokeRect(rightX + 0.5, sumY + 0.5, rightColW - 1, sumH - 1);
 
     ctx.textAlign = 'left';
-    ctx.fillStyle = PALETTE.brassDim;
-    ctx.font = '600 8.5px "JetBrains Mono", ui-monospace, monospace';
-    ctx.fillText('UNSIGNED VALUE', rightX + 8, sumY + 12);
+    ctx.fillStyle = PALETTE.gold;
+    ctx.font = `600 8.5px ${PALETTE.serif}`;
+    ctx.fillText('无符号算值', rightX + 8, sumY + 12);
 
-    ctx.fillStyle = PALETTE.brass;
-    ctx.font = '700 17px "JetBrains Mono", ui-monospace, monospace';
+    ctx.fillStyle = PALETTE.goldBright;
+    ctx.font = `700 18px ${PALETTE.serif}`;
     const valStr = this.latestEval.valid ? this.latestEval.outputUnsignedValue.toString() : '--';
-    ctx.fillText(valStr, rightX + 8, sumY + 30);
+    ctx.fillText(valStr, rightX + 8, sumY + 31);
 
     ctx.fillStyle = PALETTE.textMuted;
-    ctx.font = '400 8.5px "JetBrains Mono", ui-monospace, monospace';
-    const bitsStr = this.latestEval.valid ? `LSB [${this.latestEval.outputBits.join('')}]` : 'INVALID';
-    ctx.fillText(`${bitsStr} // ${this.latestEval.totalSoldiers}S`, rightX + 8, sumY + sumH - 10);
+    ctx.font = `400 8.5px ${PALETTE.serif}`;
+    const bitsStr = this.latestEval.valid ? `低位［${this.latestEval.outputBits.join('')}］` : '违律';
+    ctx.fillText(`${bitsStr} · ${this.latestEval.totalSoldiers}卒`, rightX + 8, sumY + sumH - 10);
 
-    // 8. Light Cavalry System Bus footer channel
-    ctx.strokeStyle = PALETTE.brassDim;
+    // 8. 轻骑兵驿传总线 footer channel
+    ctx.strokeStyle = PALETTE.bronzeDim;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(padX, busFooterY - 6);
     ctx.lineTo(w - padX, busFooterY - 6);
     ctx.stroke();
 
-    // Marching tick marks simulating cavalry courier cadence
     const stride = 28;
     const offset = (timeSec * 22) % stride;
-    ctx.fillStyle = PALETTE.brassDim;
+    ctx.fillStyle = PALETTE.gold;
     for (let x = padX + offset; x < w - padX - 8; x += stride) {
       ctx.fillRect(x, busFooterY - 7, 6, 2);
     }
 
-    ctx.fillStyle = PALETTE.textDim;
-    ctx.font = '500 9px "JetBrains Mono", ui-monospace, monospace';
+    ctx.fillStyle = PALETTE.textMuted;
+    ctx.font = `600 9.5px ${PALETTE.serif}`;
     ctx.textAlign = 'left';
-    ctx.fillText('LIGHT CAVALRY SYSTEM BUS // 轻骑兵系统总线', padX, busFooterY + 6);
+    ctx.fillText('轻骑兵驿传总线 · 旗语飞马递传', padX, busFooterY + 6);
     ctx.textAlign = 'right';
+    ctx.fillStyle = PALETTE.textMuted;
     ctx.fillText(
-      `QIN-1 FORMATION // ${this.latestEval.gateCount} GATES / ${this.latestEval.totalSoldiers} SOLDIERS`,
+      `秦一号军阵 · ${this.latestEval.gateCount} 门 ／ ${this.latestEval.totalSoldiers} 名秦卒`,
       w - padX,
       busFooterY + 6,
     );
@@ -1681,56 +1734,54 @@ export class Qin1Workbench {
     const isOut = outputBitIndex >= 0;
     const outVal = this.latestEval.gateValues.get(gate.gate_id) ?? 0;
 
-    // Box fill
-    ctx.fillStyle = PALETTE.bgPanel;
+    ctx.fillStyle = PALETTE.bgLacquer;
     ctx.fillRect(x, y, w, h);
 
-    // Header band
-    const headH = 16;
-    ctx.fillStyle = isOut ? 'rgba(140, 106, 61, 0.24)' : PALETTE.bgHeader;
+    const headH = 17;
+    ctx.fillStyle = isOut ? 'rgba(168, 50, 38, 0.24)' : PALETTE.bgHeader;
     ctx.fillRect(x, y, w, headH);
 
-    // Outer frame (double brass bezel for output gates)
-    ctx.strokeStyle = isOut ? PALETTE.brass : PALETTE.borderStrong;
+    ctx.strokeStyle = isOut ? PALETTE.gold : PALETTE.bronzeDim;
     ctx.lineWidth = isOut ? 1.4 : 1;
     ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
 
     if (isOut) {
-      ctx.strokeStyle = 'rgba(196, 154, 91, 0.35)';
+      ctx.strokeStyle = 'rgba(200, 155, 84, 0.38)';
       ctx.lineWidth = 1;
       ctx.strokeRect(x - 2.5, y - 2.5, w + 5, h + 5);
     }
 
-    // Header text
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
-    ctx.font = '600 9px "JetBrains Mono", ui-monospace, monospace';
-    ctx.fillStyle = isOut ? '#EDD7B0' : PALETTE.textPrimary;
-    ctx.fillText(`G${gate.gate_id} ${gate.kind}`, x + 5, y + headH / 2 + 0.5);
+    ctx.font = `600 9.5px ${PALETTE.serif}`;
+    ctx.fillStyle = isOut ? PALETTE.goldBright : PALETTE.textIvory;
+    ctx.fillText(`门${gate.gate_id} ${formatGateNameCn(gate.kind)}`, x + 5, y + headH / 2 + 0.5);
 
     ctx.textAlign = 'right';
     ctx.fillStyle = PALETTE.textMuted;
-    ctx.font = '400 8px "JetBrains Mono", ui-monospace, monospace';
-    const tag = isOut ? `OUT${outputBitIndex} ${gateSoldierCount(gate.kind)}S` : `${gateSoldierCount(gate.kind)}S`;
+    ctx.font = `400 8px ${PALETTE.serif}`;
+    const tag = isOut ? `出${outputBitIndex}·${formatSoldierBadgeCn(gate.kind)}` : formatSoldierBadgeCn(gate.kind);
     ctx.fillText(tag, x + w - 5, y + headH / 2 + 0.5);
 
-    // Inside: exact 2 or 3 soldier cells
     const bodyTop = y + headH + 2;
     const bodyH = h - headH - 4;
     const soldierInVals: TriStateVal[] = gate.inputs.map((sig) => this.resolveDisplaySignal(sig));
 
     if (gate.kind === 'NOT') {
-      // 2 soldiers: [Input observer] -> [Inverted output flagger]
-      this.drawSoldierCell(ctx, x + 8, bodyTop + bodyH * 0.5, soldierInVals[0], 'IN');
+      this.drawSoldierCell(ctx, x + 8, bodyTop + bodyH * 0.5, soldierInVals[0], '入');
       this.drawTinyArrow(ctx, x + 28, bodyTop + bodyH * 0.5, x + w - 30, bodyTop + bodyH * 0.5, outVal);
-      this.drawSoldierCell(ctx, x + w - 20, bodyTop + bodyH * 0.5, outVal, 'O');
+      this.drawSoldierCell(ctx, x + w - 20, bodyTop + bodyH * 0.5, outVal, '出');
     } else {
-      // 3 soldiers: 2 input observers on left + 1 output flagger on right
-      this.drawSoldierCell(ctx, x + 8, bodyTop + bodyH * 0.28, soldierInVals[0], 'A');
-      this.drawSoldierCell(ctx, x + 8, bodyTop + bodyH * 0.74, soldierInVals[1] ?? 0, gate.kind === 'TRI_STATE' ? 'E' : 'B');
+      this.drawSoldierCell(ctx, x + 8, bodyTop + bodyH * 0.28, soldierInVals[0], '甲');
+      this.drawSoldierCell(
+        ctx,
+        x + 8,
+        bodyTop + bodyH * 0.74,
+        soldierInVals[1] ?? 0,
+        gate.kind === 'TRI_STATE' ? '使' : '乙',
+      );
 
-      // Internal convergence lines
-      ctx.strokeStyle = 'rgba(126, 139, 159, 0.35)';
+      ctx.strokeStyle = 'rgba(200, 155, 84, 0.36)';
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(x + 26, bodyTop + bodyH * 0.28);
@@ -1740,7 +1791,7 @@ export class Qin1Workbench {
       ctx.lineTo(x + w - 24, bodyTop + bodyH * 0.51);
       ctx.stroke();
 
-      this.drawSoldierCell(ctx, x + w - 20, bodyTop + bodyH * 0.51, outVal, 'O');
+      this.drawSoldierCell(ctx, x + w - 20, bodyTop + bodyH * 0.51, outVal, '出');
     }
   }
 
@@ -1751,19 +1802,18 @@ export class Qin1Workbench {
     val: TriStateVal,
     label: string,
   ): void {
-    const size = 12;
+    const size = 12.5;
     const fy = cy - size / 2;
 
-    // Small soldier head dot left of flag
-    ctx.fillStyle = PALETTE.brassDim;
+    // Soldier helmet dot
+    ctx.fillStyle = PALETTE.gold;
     ctx.beginPath();
     ctx.arc(leftX + 2, cy, 2, 0, Math.PI * 2);
     ctx.fill();
 
-    // Flag square
     const fx = leftX + 6;
     if (val === null) {
-      ctx.fillStyle = 'rgba(83, 96, 116, 0.22)';
+      ctx.fillStyle = 'rgba(126, 110, 86, 0.22)';
       ctx.fillRect(fx, fy, size, size);
       ctx.strokeStyle = PALETTE.textMuted;
       ctx.setLineDash([2, 2]);
@@ -1771,18 +1821,21 @@ export class Qin1Workbench {
       ctx.strokeRect(fx + 0.5, fy + 0.5, size - 1, size - 1);
       ctx.setLineDash([]);
       ctx.fillStyle = PALETTE.textMuted;
-      ctx.font = '700 8px "JetBrains Mono", ui-monospace, monospace';
+      ctx.font = `700 8px ${PALETTE.serif}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('Z', fx + size / 2, cy + 0.5);
+      ctx.fillText('悬', fx + size / 2, cy + 0.5);
     } else if (val === 1) {
       ctx.fillStyle = PALETTE.blackFlag;
       ctx.fillRect(fx, fy, size, size);
       ctx.strokeStyle = PALETTE.blackFlagBorder;
       ctx.lineWidth = 1.25;
       ctx.strokeRect(fx + 0.5, fy + 0.5, size - 1, size - 1);
+      // Tiny vermilion seal dot
+      ctx.fillStyle = PALETTE.cinnabar;
+      ctx.fillRect(fx + size - 3, fy + 1, 2, 2);
       ctx.fillStyle = PALETTE.blackFlagText;
-      ctx.font = '700 8px "JetBrains Mono", ui-monospace, monospace';
+      ctx.font = `700 8px ${PALETTE.serif}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText('1', fx + size / 2, cy + 0.5);
@@ -1793,18 +1846,17 @@ export class Qin1Workbench {
       ctx.lineWidth = 1;
       ctx.strokeRect(fx + 0.5, fy + 0.5, size - 1, size - 1);
       ctx.fillStyle = PALETTE.whiteFlagText;
-      ctx.font = '700 8px "JetBrains Mono", ui-monospace, monospace';
+      ctx.font = `700 8px ${PALETTE.serif}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText('0', fx + size / 2, cy + 0.5);
     }
 
-    // Tiny role pin letter right/below for inputs
-    if (label === 'E') {
-      ctx.fillStyle = PALETTE.brassDim;
-      ctx.font = '500 7px "JetBrains Mono", ui-monospace, monospace';
+    if (label === '使') {
+      ctx.fillStyle = PALETTE.gold;
+      ctx.font = `500 7.5px ${PALETTE.serif}`;
       ctx.textAlign = 'left';
-      ctx.fillText('EN', fx + size + 3, cy + 0.5);
+      ctx.fillText('使', fx + size + 3, cy + 0.5);
     }
   }
 
@@ -1835,8 +1887,7 @@ export class Qin1Workbench {
     val: TriStateVal,
   ): void {
     const top = cy - size / 2;
-    // Flag pole
-    ctx.strokeStyle = PALETTE.brassDim;
+    ctx.strokeStyle = PALETTE.gold;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.moveTo(x, top - 3);
@@ -1845,25 +1896,28 @@ export class Qin1Workbench {
 
     const fx = x + 2;
     if (val === null) {
-      ctx.fillStyle = 'rgba(83, 96, 116, 0.25)';
+      ctx.fillStyle = 'rgba(126, 110, 86, 0.25)';
       ctx.fillRect(fx, top, size, size);
       ctx.strokeStyle = PALETTE.textMuted;
       ctx.setLineDash([2, 2]);
       ctx.strokeRect(fx + 0.5, top + 0.5, size - 1, size - 1);
       ctx.setLineDash([]);
-      ctx.fillStyle = PALETTE.textPrimary;
-      ctx.font = '700 9px "JetBrains Mono", ui-monospace, monospace';
+      ctx.fillStyle = PALETTE.textIvory;
+      ctx.font = `700 8.5px ${PALETTE.serif}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('Z', fx + size / 2, cy + 0.5);
+      ctx.fillText('悬', fx + size / 2, cy + 0.5);
     } else if (val === 1) {
       ctx.fillStyle = PALETTE.blackFlag;
       ctx.fillRect(fx, top, size, size);
       ctx.strokeStyle = PALETTE.blackFlagBorder;
       ctx.lineWidth = 1.4;
       ctx.strokeRect(fx + 0.5, top + 0.5, size - 1, size - 1);
+      // Cinnabar seal stamp accent on black flag
+      ctx.fillStyle = PALETTE.cinnabar;
+      ctx.fillRect(fx + size - 3.5, top + 1.5, 2.2, 2.2);
       ctx.fillStyle = PALETTE.blackFlagText;
-      ctx.font = '700 9px "JetBrains Mono", ui-monospace, monospace';
+      ctx.font = `700 9px ${PALETTE.serif}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText('1', fx + size / 2, cy + 0.5);
@@ -1874,7 +1928,7 @@ export class Qin1Workbench {
       ctx.lineWidth = 1;
       ctx.strokeRect(fx + 0.5, top + 0.5, size - 1, size - 1);
       ctx.fillStyle = PALETTE.whiteFlagText;
-      ctx.font = '700 9px "JetBrains Mono", ui-monospace, monospace';
+      ctx.font = `700 9px ${PALETTE.serif}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText('0', fx + size / 2, cy + 0.5);
@@ -1889,19 +1943,19 @@ export class Qin1Workbench {
       ctx.lineTo(tr.points[i].x, tr.points[i].y);
     }
     if (tr.isFeedback) {
-      ctx.strokeStyle = PALETTE.alert;
+      ctx.strokeStyle = PALETTE.vermilion;
       ctx.setLineDash([4, 3]);
-      ctx.lineWidth = 1.25;
+      ctx.lineWidth = 1.3;
     } else if (tr.signal === null) {
       ctx.strokeStyle = PALETTE.wireHiZ;
       ctx.setLineDash([2, 3]);
       ctx.lineWidth = 1;
     } else if (tr.signal === 1) {
-      ctx.strokeStyle = 'rgba(196, 154, 91, 0.78)';
+      ctx.strokeStyle = 'rgba(200, 155, 84, 0.82)';
       ctx.setLineDash([]);
-      ctx.lineWidth = 1.6;
+      ctx.lineWidth = 1.65;
     } else {
-      ctx.strokeStyle = 'rgba(143, 163, 188, 0.42)';
+      ctx.strokeStyle = 'rgba(239, 230, 213, 0.36)';
       ctx.setLineDash([]);
       ctx.lineWidth = 1.15;
     }
@@ -1919,24 +1973,21 @@ export class Qin1Workbench {
     const t = (timeSec * speed + tr.phaseSeed) % 1;
     const pt = samplePolyline(tr.points, t);
 
-    // Subtle trail dot
     const ptTrail = samplePolyline(tr.points, (t + 0.96) % 1);
-    ctx.fillStyle =
-      tr.isFeedback
-        ? 'rgba(184, 74, 57, 0.45)'
-        : tr.signal === 1
-          ? 'rgba(196, 154, 91, 0.42)'
-          : 'rgba(216, 224, 236, 0.22)';
+    ctx.fillStyle = tr.isFeedback
+      ? 'rgba(204, 62, 48, 0.45)'
+      : tr.signal === 1
+        ? 'rgba(200, 155, 84, 0.45)'
+        : 'rgba(239, 230, 213, 0.24)';
     ctx.beginPath();
     ctx.arc(ptTrail.x, ptTrail.y, 1.8, 0, Math.PI * 2);
     ctx.fill();
 
-    // Diamond Light Cavalry courier pulse marker
-    const r = tr.signal === 1 ? 3.2 : 2.3;
+    const r = tr.signal === 1 ? 3.4 : 2.4;
     ctx.fillStyle = tr.isFeedback
-      ? PALETTE.alert
+      ? PALETTE.vermilion
       : tr.signal === 1
-        ? '#F2CE91'
+        ? PALETTE.goldBright
         : PALETTE.whiteFlag;
     ctx.beginPath();
     ctx.moveTo(pt.x, pt.y - r);
@@ -1945,36 +1996,6 @@ export class Qin1Workbench {
     ctx.lineTo(pt.x - r, pt.y);
     ctx.closePath();
     ctx.fill();
-  }
-
-  private drawCornerBrackets(
-    ctx: CanvasRenderingContext2D,
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    len: number,
-  ): void {
-    ctx.strokeStyle = PALETTE.brassDim;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    // Top-left
-    ctx.moveTo(x, y + len);
-    ctx.lineTo(x, y);
-    ctx.lineTo(x + len, y);
-    // Top-right
-    ctx.moveTo(x + w - len, y);
-    ctx.lineTo(x + w, y);
-    ctx.lineTo(x + w, y + len);
-    // Bottom-right
-    ctx.moveTo(x + w, y + h - len);
-    ctx.lineTo(x + w, y + h);
-    ctx.lineTo(x + w - len, y + h);
-    // Bottom-left
-    ctx.moveTo(x + len, y + h);
-    ctx.lineTo(x, y + h);
-    ctx.lineTo(x, y + h - len);
-    ctx.stroke();
   }
 
   private resolveDisplaySignal(sig: SignalRef): TriStateVal {
@@ -1986,6 +2007,50 @@ export class Qin1Workbench {
     }
     return this.latestEval.gateValues.get(sig.idx) ?? 0;
   }
+}
+
+function drawBronzeFretworkCorners(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  size: number,
+): void {
+  const s = size;
+  const i = Math.max(4, Math.round(size * 0.45));
+  const corners: Array<{ ox: number; oy: number; dx: number; dy: number }> = [
+    { ox: x, oy: y, dx: 1, dy: 1 },
+    { ox: x + w, oy: y, dx: -1, dy: 1 },
+    { ox: x + w, oy: y + h, dx: -1, dy: -1 },
+    { ox: x, oy: y + h, dx: 1, dy: -1 },
+  ];
+
+  ctx.save();
+  ctx.strokeStyle = PALETTE.gold;
+  ctx.lineWidth = 1.4;
+  for (const c of corners) {
+    ctx.beginPath();
+    ctx.moveTo(c.ox + c.dx * s, c.oy);
+    ctx.lineTo(c.ox, c.oy);
+    ctx.lineTo(c.ox, c.oy + c.dy * s);
+    ctx.moveTo(c.ox + c.dx * i, c.oy + c.dy * i);
+    ctx.lineTo(c.ox + c.dx * s, c.oy + c.dy * i);
+    ctx.lineTo(c.ox + c.dx * s, c.oy + c.dy * (i + 4));
+    ctx.moveTo(c.ox + c.dx * i, c.oy + c.dy * i);
+    ctx.lineTo(c.ox + c.dx * i, c.oy + c.dy * s);
+    ctx.lineTo(c.ox + c.dx * (i + 4), c.oy + c.dy * s);
+    ctx.stroke();
+
+    ctx.fillStyle = PALETTE.cinnabar;
+    ctx.fillRect(
+      c.ox + (c.dx > 0 ? 1 : -3.5),
+      c.oy + (c.dy > 0 ? 1 : -3.5),
+      2.5,
+      2.5,
+    );
+  }
+  ctx.restore();
 }
 
 function parseSignalOption(encoded: string): SignalRef | null {

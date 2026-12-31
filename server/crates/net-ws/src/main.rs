@@ -26,6 +26,7 @@ async fn main() -> Result<()> {
                 db_path: cli.db_path.clone(),
                 static_dir: cli.static_dir.clone(),
                 updates_dir: cli.updates_dir.clone(),
+                updates_max_mbps: cli.updates_max_mbps,
                 seed_override_hex: None,
             };
 

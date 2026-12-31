@@ -5,17 +5,28 @@
 
 use godot::prelude::*;
 use protocol_wire::{
-    AtmosphericSnowPhase, CatastropheKind, CircuitEvalSummary, EpochEventNotice,
-    EraClassification, PerturbationKind, PolarizationState, ServerFrame, SettlementStateSnapshot,
-    format_civ_label,
+    AtmosphericSnowPhase, CalendarForecastSnapshot, CatastropheKind, CircuitEvalSummary,
+    CivilizationTechEra, EpochEventNotice, EraClassification, PerturbationKind, PolarizationState,
+    ServerFrame, SettlementStateSnapshot, format_civ_label,
 };
 
 use crate::interpolator::{InterpolatedSkyFrame, SkyInterpolator};
 use crate::session::{
-    NetworkSession, SessionConfig, SessionEvent, build_dehydrate_command,
-    build_engrave_monolith_command, build_micro_perturbation_command,
-    build_qin1_full_adder_command, build_rehydrate_command,
+    NetworkSession, SessionConfig, SessionEvent, build_build_exodus_ships_command,
+    build_dehydrate_command, build_engrave_monolith_command, build_excavate_monolith_command,
+    build_ignite_exodus_fleet_command, build_micro_perturbation_command,
+    build_qin1_full_adder_command, build_rehydrate_command, build_run_ephemeris_forecast_command,
+    build_upgrade_vault_command,
 };
+
+struct PendingCommandAck {
+    client_seq: u64,
+    accepted: bool,
+    code: String,
+    message: String,
+    circuit_eval: Option<CircuitEvalSummary>,
+    calendar_forecast: Option<CalendarForecastSnapshot>,
+}
 
 #[derive(GodotClass)]
 #[class(base=Node)]
@@ -27,8 +38,11 @@ pub struct Civ192NetBridge {
     current_epoch_id: u64,
     epoch_wiped_since_client: bool,
     last_wakeup_chronicle: Option<String>,
+    last_pioneer_greeting: Option<String>,
+    exodus_ships_completed: u16,
+    exodus_fleet_ignited: bool,
     pending_epoch_events: Vec<EpochEventNotice>,
-    pending_command_acks: Vec<(u64, bool, String, String, Option<CircuitEvalSummary>)>,
+    pending_command_acks: Vec<PendingCommandAck>,
     latest_settlements: Vec<SettlementStateSnapshot>,
     connection_state: String,
     last_error: String,
@@ -46,6 +60,9 @@ impl INode for Civ192NetBridge {
             current_epoch_id: 0,
             epoch_wiped_since_client: false,
             last_wakeup_chronicle: None,
+            last_pioneer_greeting: None,
+            exodus_ships_completed: 0,
+            exodus_fleet_ignited: false,
             pending_epoch_events: Vec::new(),
             pending_command_acks: Vec::new(),
             latest_settlements: Vec::new(),
@@ -103,6 +120,9 @@ impl Civ192NetBridge {
         self.pending_epoch_events.clear();
         self.pending_command_acks.clear();
         self.latest_settlements.clear();
+        self.last_pioneer_greeting = None;
+        self.exodus_ships_completed = 0;
+        self.exodus_fleet_ignited = false;
         self.epoch_wiped_since_client = false;
         self.connection_state = "DISCONNECTED".to_string();
     }
@@ -141,6 +161,10 @@ impl Civ192NetBridge {
             dict.set("civ_number", 0_i64);
             dict.set("civ_label", self.current_civ_label.as_str());
             dict.set("epoch_reset_detected", false);
+            dict.set("exodus_ships_completed", self.exodus_ships_completed as i64);
+            dict.set("exodus_fleet_ignited", self.exodus_fleet_ignited);
+            dict.set("discovered_monolith_count", 0_i64);
+            dict.set("unexcavated_monolith_count", 0_i64);
             dict.set("stars", Array::<Dictionary>::new());
         }
 
@@ -305,6 +329,113 @@ impl Civ192NetBridge {
         }
     }
 
+    /// Submits an `EXCAVATE_MONOLITH` command to recover buried ancestral technology.
+    #[func]
+    pub fn cmd_excavate_monolith(&mut self, settlement_id: GString, monolith_id: i64) -> i64 {
+        let sid = self.resolve_settlement_id(&settlement_id);
+        let Some(session) = self.session.as_ref() else {
+            self.last_error = "cannot send EXCAVATE_MONOLITH: not connected".to_string();
+            return -1;
+        };
+        let seq = session.allocate_seq();
+        let frame = build_excavate_monolith_command(seq, sid, monolith_id);
+        match session.send_frame(frame) {
+            Ok(()) => seq as i64,
+            Err(e) => {
+                self.last_error = e;
+                -1
+            }
+        }
+    }
+
+    /// Submits an `UPGRADE_VAULT` command to deepen subterranean dry vaults.
+    #[func]
+    pub fn cmd_upgrade_vault(&mut self, settlement_id: GString) -> i64 {
+        let sid = self.resolve_settlement_id(&settlement_id);
+        let Some(session) = self.session.as_ref() else {
+            self.last_error = "cannot send UPGRADE_VAULT: not connected".to_string();
+            return -1;
+        };
+        let seq = session.allocate_seq();
+        let frame = build_upgrade_vault_command(seq, sid);
+        match session.send_frame(frame) {
+            Ok(()) => seq as i64,
+            Err(e) => {
+                self.last_error = e;
+                -1
+            }
+        }
+    }
+
+    /// Submits a `RUN_EPHEMERIS_FORECAST` command at `8`, `16`, `32`, or `64`-bit precision.
+    #[func]
+    pub fn cmd_run_ephemeris_forecast(
+        &mut self,
+        settlement_id: GString,
+        precision_bits: i64,
+    ) -> i64 {
+        let sid = self.resolve_settlement_id(&settlement_id);
+        let Some(session) = self.session.as_ref() else {
+            self.last_error = "cannot send RUN_EPHEMERIS_FORECAST: not connected".to_string();
+            return -1;
+        };
+        let seq = session.allocate_seq();
+        let frame = build_run_ephemeris_forecast_command(
+            seq,
+            sid,
+            precision_bits.clamp(8, 64) as u8,
+        );
+        match session.send_frame(frame) {
+            Ok(()) => seq as i64,
+            Err(e) => {
+                self.last_error = e;
+                -1
+            }
+        }
+    }
+
+    /// Submits a `BUILD_EXODUS_SHIPS` command to add starship hulls to the `30 x 30` array.
+    #[func]
+    pub fn cmd_build_exodus_ships(&mut self, settlement_id: GString, ship_batch: i64) -> i64 {
+        let sid = self.resolve_settlement_id(&settlement_id);
+        let Some(session) = self.session.as_ref() else {
+            self.last_error = "cannot send BUILD_EXODUS_SHIPS: not connected".to_string();
+            return -1;
+        };
+        let seq = session.allocate_seq();
+        let frame = build_build_exodus_ships_command(
+            seq,
+            sid,
+            ship_batch.clamp(0, u16::MAX as i64) as u16,
+        );
+        match session.send_frame(frame) {
+            Ok(()) => seq as i64,
+            Err(e) => {
+                self.last_error = e;
+                -1
+            }
+        }
+    }
+
+    /// Submits an `IGNITE_EXODUS_FLEET` command to ignite the 1,000-starship square star array.
+    #[func]
+    pub fn cmd_ignite_exodus_fleet(&mut self, settlement_id: GString) -> i64 {
+        let sid = self.resolve_settlement_id(&settlement_id);
+        let Some(session) = self.session.as_ref() else {
+            self.last_error = "cannot send IGNITE_EXODUS_FLEET: not connected".to_string();
+            return -1;
+        };
+        let seq = session.allocate_seq();
+        let frame = build_ignite_exodus_fleet_command(seq, sid);
+        match session.send_frame(frame) {
+            Ok(()) => seq as i64,
+            Err(e) => {
+                self.last_error = e;
+                -1
+            }
+        }
+    }
+
     /// Returns the latest heartbeat RTT estimate in milliseconds, or `-1.0` if unavailable.
     #[func]
     pub fn latest_rtt_ms(&self) -> f64 {
@@ -338,6 +469,12 @@ impl Civ192NetBridge {
         GString::from(self.last_wakeup_chronicle.take().unwrap_or_default().as_str())
     }
 
+    /// Consumes and returns the pioneer prestige greeting received in `ServerWelcome`.
+    #[func]
+    pub fn take_pioneer_greeting(&mut self) -> GString {
+        GString::from(self.last_pioneer_greeting.take().unwrap_or_default().as_str())
+    }
+
     /// Drains pending `EpochEvent` notices into an Array of Dictionaries.
     #[func]
     pub fn drain_epoch_events(&mut self) -> Array<Dictionary> {
@@ -360,13 +497,13 @@ impl Civ192NetBridge {
     #[func]
     pub fn drain_command_acks(&mut self) -> Array<Dictionary> {
         let mut out = Array::<Dictionary>::new();
-        for (client_seq, accepted, code, message, eval) in self.pending_command_acks.drain(..) {
+        for ack in self.pending_command_acks.drain(..) {
             let mut d = Dictionary::new();
-            d.set("client_seq", client_seq as i64);
-            d.set("accepted", accepted);
-            d.set("code", code.as_str());
-            d.set("message", message.as_str());
-            if let Some(summary) = eval {
+            d.set("client_seq", ack.client_seq as i64);
+            d.set("accepted", ack.accepted);
+            d.set("code", ack.code.as_str());
+            d.set("message", ack.message.as_str());
+            if let Some(summary) = ack.circuit_eval {
                 let mut e = Dictionary::new();
                 e.set("formation_id", summary.formation_id.as_str());
                 e.set("gate_count", summary.gate_count as i64);
@@ -379,6 +516,9 @@ impl Civ192NetBridge {
                 }
                 e.set("output_bits", bits);
                 d.set("circuit_eval", e);
+            }
+            if let Some(forecast) = ack.calendar_forecast {
+                d.set("calendar_forecast", calendar_forecast_to_dict(&forecast));
             }
             out.push(&d);
         }
@@ -405,6 +545,10 @@ impl Civ192NetBridge {
             d.set("vault_fire_risk", s.vault_fire_risk as f64);
             d.set("surface_temp_kelvin", s.surface_temp_kelvin as f64);
             d.set("alive", s.alive);
+            d.set("tech_era", tech_era_to_str(s.tech_era));
+            d.set("active_sage_persona", s.active_sage_persona.as_str());
+            d.set("vault_depth_tier", s.vault_depth_tier as i64);
+            d.set("radio_unlocked", s.radio_unlocked);
             out.push(&d);
         }
         out
@@ -437,7 +581,7 @@ impl Civ192NetBridge {
                 SessionEvent::Error { message } => {
                     self.last_error = message;
                 }
-                SessionEvent::Frame(frame) => self.handle_server_frame(frame),
+                SessionEvent::Frame(frame) => self.handle_server_frame(*frame),
             }
         }
     }
@@ -449,6 +593,9 @@ impl Civ192NetBridge {
                 current_civ_label,
                 epoch_wiped_since_client,
                 wakeup_chronicle_log,
+                pioneer_greeting,
+                exodus_ships_completed,
+                exodus_fleet_ignited,
                 ..
             } => {
                 if epoch_wiped_since_client || epoch_id != self.current_epoch_id {
@@ -458,13 +605,20 @@ impl Civ192NetBridge {
                 self.current_epoch_id = epoch_id;
                 self.current_civ_label = current_civ_label;
                 self.epoch_wiped_since_client = epoch_wiped_since_client;
+                self.exodus_ships_completed = exodus_ships_completed;
+                self.exodus_fleet_ignited = exodus_fleet_ignited;
                 if wakeup_chronicle_log.is_some() {
                     self.last_wakeup_chronicle = wakeup_chronicle_log;
+                }
+                if pioneer_greeting.is_some() {
+                    self.last_pioneer_greeting = pioneer_greeting;
                 }
             }
             ServerFrame::SkyObservation(snap) => {
                 self.current_epoch_id = snap.epoch_id;
                 self.current_civ_label = format_civ_label(snap.civ_number);
+                self.exodus_ships_completed = snap.exodus_ships_completed;
+                self.exodus_fleet_ignited = snap.exodus_fleet_ignited;
                 self.interpolator.push_snapshot(snap);
             }
             ServerFrame::SettlementUpdate {
@@ -480,9 +634,16 @@ impl Civ192NetBridge {
                 code,
                 message,
                 circuit_eval,
+                calendar_forecast,
             } => {
-                self.pending_command_acks
-                    .push((client_seq, accepted, code, message, circuit_eval));
+                self.pending_command_acks.push(PendingCommandAck {
+                    client_seq,
+                    accepted,
+                    code,
+                    message,
+                    circuit_eval,
+                    calendar_forecast,
+                });
             }
             ServerFrame::EpochEvent(ev) => {
                 self.current_epoch_id = ev.epoch_id;
@@ -529,6 +690,19 @@ fn populate_sky_dictionary(dict: &mut Dictionary, frame: &InterpolatedSkyFrame) 
     );
     dict.set("time_compression_factor", frame.time_compression_factor);
     dict.set("exit_portal_active", frame.exit_portal_active);
+    dict.set("exodus_ships_completed", frame.exodus_ships_completed as i64);
+    dict.set("exodus_fleet_ignited", frame.exodus_fleet_ignited);
+    dict.set(
+        "discovered_monolith_count",
+        frame.discovered_monolith_count as i64,
+    );
+    dict.set(
+        "unexcavated_monolith_count",
+        frame.unexcavated_monolith_count as i64,
+    );
+    if let Some(forecast) = frame.calendar_forecast.as_ref() {
+        dict.set("calendar_forecast", calendar_forecast_to_dict(forecast));
+    }
     dict.set("snapshot_count", frame.snapshot_count as i64);
     dict.set(
         "extrapolation_age_secs",
@@ -585,4 +759,40 @@ fn snow_phase_to_str(s: AtmosphericSnowPhase) -> &'static str {
         AtmosphericSnowPhase::DryIceSnow => "DRY_ICE_SNOW",
         AtmosphericSnowPhase::SolidOxygenNitrogenSnow => "SOLID_OXYGEN_NITROGEN_SNOW",
     }
+}
+
+fn tech_era_to_str(era: CivilizationTechEra) -> &'static str {
+    match era {
+        CivilizationTechEra::BonfireGnomon => "BONFIRE_GNOMON",
+        CivilizationTechEra::WarringStatesBronze => "WARRING_STATES_BRONZE",
+        CivilizationTechEra::EasternHanCelestialSphere => "EASTERN_HAN_CELESTIAL_SPHERE",
+        CivilizationTechEra::SteamRailParallax => "STEAM_RAIL_PARALLAX",
+        CivilizationTechEra::RenaissanceGothicSpire => "RENAISSANCE_GOTHIC_SPIRE",
+        CivilizationTechEra::QinEmpireHumanComputer => "QIN_EMPIRE_HUMAN_COMPUTER",
+        CivilizationTechEra::ModernGlobalNetwork => "MODERN_GLOBAL_NETWORK",
+        CivilizationTechEra::AtomicInformationPendulum => "ATOMIC_INFORMATION_PENDULUM",
+        CivilizationTechEra::InterstellarExodusShipyard => "INTERSTELLAR_EXODUS_SHIPYARD",
+    }
+}
+
+fn calendar_forecast_to_dict(forecast: &CalendarForecastSnapshot) -> Dictionary {
+    let mut d = Dictionary::new();
+    d.set("precision_bits", forecast.precision_bits as i64);
+    d.set("horizon_days", forecast.horizon_days as f64);
+    d.set("predicted_era", era_to_str(forecast.predicted_era));
+    let mut curve = PackedFloat32Array::new();
+    for temp in &forecast.predicted_temp_kelvin_curve {
+        curve.push(*temp);
+    }
+    d.set("predicted_temp_kelvin_curve", curve);
+    d.set("eclipse_blind_spot_risk", forecast.eclipse_blind_spot_risk);
+    d.set(
+        "chaos_divergence_index",
+        forecast.chaos_divergence_index as f64,
+    );
+    d.set(
+        "generated_sim_time_years",
+        forecast.generated_sim_time_years,
+    );
+    d
 }

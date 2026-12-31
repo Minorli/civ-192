@@ -1,4 +1,3 @@
-#[compute]
 #version 450
 
 // Parallel GPU Compute Shader for the Qin-1 (30-million-soldier) Human-Column Computer.

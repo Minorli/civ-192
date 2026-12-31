@@ -6,6 +6,9 @@ export const PROTOCOL_VERSION_V1 = 1;
 /** Default heartbeat cadence in milliseconds (Lucky / NAT safe). */
 export const HEARTBEAT_INTERVAL_MS = 15_000;
 
+/** Canonical synchronous-orbit starship count for the `30 x 30` + escort square star array. */
+export const EXODUS_FLEET_TARGET_SHIPS = 1_000;
+
 export type ClientRole = 'SETTLEMENT_OPERATOR' | 'OBSERVATORY_WATCHER';
 
 export type PolarizationState = 'SOLAR_CORONA' | 'FLYING_STAR';
@@ -32,6 +35,27 @@ export type GameProgressionLevel =
   | 'LEVEL2_MECHANICS_AND_COMPUTATION'
   | 'PIVOT192_CHAOS_UNSOLVABLE'
   | 'EXODUS30X30_STAR_ARRAY';
+
+export type CivilizationTechEra =
+  | 'BONFIRE_GNOMON'
+  | 'WARRING_STATES_BRONZE'
+  | 'EASTERN_HAN_CELESTIAL_SPHERE'
+  | 'STEAM_RAIL_PARALLAX'
+  | 'RENAISSANCE_GOTHIC_SPIRE'
+  | 'QIN_EMPIRE_HUMAN_COMPUTER'
+  | 'MODERN_GLOBAL_NETWORK'
+  | 'ATOMIC_INFORMATION_PENDULUM'
+  | 'INTERSTELLAR_EXODUS_SHIPYARD';
+
+export interface CalendarForecastSnapshot {
+  precision_bits: number;
+  horizon_days: number;
+  predicted_era: EraClassification;
+  predicted_temp_kelvin_curve: number[];
+  eclipse_blind_spot_risk: boolean;
+  chaos_divergence_index: number;
+  generated_sim_time_years: number;
+}
 
 export interface StellarOpticalBody {
   star_index: number;
@@ -65,6 +89,11 @@ export interface SkyObservationSnapshot {
   giant_moon_elevation_rad: number;
   time_compression_factor: number;
   exit_portal_active: boolean;
+  exodus_ships_completed: number;
+  exodus_fleet_ignited: boolean;
+  calendar_forecast: CalendarForecastSnapshot | null;
+  discovered_monolith_count: number;
+  unexcavated_monolith_count: number;
 }
 
 export type LogicGateKind =
@@ -129,6 +158,29 @@ export type CommandPayload =
       settlement_id: string;
       kind: PerturbationKind;
       intensity_tier: number;
+    }
+  | {
+      cmd: 'EXCAVATE_MONOLITH';
+      settlement_id: string;
+      monolith_id: number;
+    }
+  | {
+      cmd: 'UPGRADE_VAULT';
+      settlement_id: string;
+    }
+  | {
+      cmd: 'RUN_EPHEMERIS_FORECAST';
+      settlement_id: string;
+      precision_bits: number;
+    }
+  | {
+      cmd: 'BUILD_EXODUS_SHIPS';
+      settlement_id: string;
+      ship_batch: number;
+    }
+  | {
+      cmd: 'IGNITE_EXODUS_FLEET';
+      settlement_id: string;
     };
 
 export type ClientFrame =
@@ -168,6 +220,10 @@ export interface SettlementStateSnapshot {
   vault_fire_risk: number;
   surface_temp_kelvin: number;
   alive: boolean;
+  tech_era: CivilizationTechEra;
+  active_sage_persona: string;
+  vault_depth_tier: number;
+  radio_unlocked: boolean;
 }
 
 export interface CircuitEvalSummary {
@@ -201,6 +257,9 @@ export type ServerFrame =
       progression_level: GameProgressionLevel;
       giant_moon_present: boolean;
       heartbeat_interval_secs: number;
+      pioneer_greeting: string | null;
+      exodus_ships_completed: number;
+      exodus_fleet_ignited: boolean;
     }
   | ({ type: 'SKY_OBSERVATION' } & SkyObservationSnapshot)
   | {
@@ -215,6 +274,7 @@ export type ServerFrame =
       code: string;
       message: string;
       circuit_eval: CircuitEvalSummary | null;
+      calendar_forecast: CalendarForecastSnapshot | null;
     }
   | ({ type: 'EPOCH_EVENT' } & EpochEventNotice)
   | {
@@ -305,6 +365,39 @@ function normalizeProgressionLevel(raw: unknown): GameProgressionLevel {
   }
 }
 
+function normalizeTechEra(raw: unknown): CivilizationTechEra {
+  switch (raw) {
+    case 'WARRING_STATES_BRONZE':
+    case 'EASTERN_HAN_CELESTIAL_SPHERE':
+    case 'STEAM_RAIL_PARALLAX':
+    case 'RENAISSANCE_GOTHIC_SPIRE':
+    case 'QIN_EMPIRE_HUMAN_COMPUTER':
+    case 'MODERN_GLOBAL_NETWORK':
+    case 'ATOMIC_INFORMATION_PENDULUM':
+    case 'INTERSTELLAR_EXODUS_SHIPYARD':
+      return raw;
+    default:
+      return 'BONFIRE_GNOMON';
+  }
+}
+
+function normalizeCalendarForecast(raw: unknown): CalendarForecastSnapshot | null {
+  const rec = asRecord(raw);
+  if (!rec) return null;
+  const curveRaw = Array.isArray(rec.predicted_temp_kelvin_curve)
+    ? rec.predicted_temp_kelvin_curve
+    : [];
+  return {
+    precision_bits: toNum(rec.precision_bits, 8),
+    horizon_days: toNum(rec.horizon_days, 30),
+    predicted_era: normalizeEra(rec.predicted_era),
+    predicted_temp_kelvin_curve: curveRaw.map((v) => toNum(v, 288.15)),
+    eclipse_blind_spot_risk: toBool(rec.eclipse_blind_spot_risk, false),
+    chaos_divergence_index: toNum(rec.chaos_divergence_index, 0),
+    generated_sim_time_years: toNum(rec.generated_sim_time_years, 0),
+  };
+}
+
 function normalizeStar(raw: unknown, fallbackIndex: number): StellarOpticalBody {
   const s = asRecord(raw) ?? {};
   return {
@@ -354,6 +447,17 @@ function normalizeSkySnapshot(payload: Record<string, unknown>): SkyObservationS
     giant_moon_elevation_rad: toNum(payload.giant_moon_elevation_rad, 0.42),
     time_compression_factor: Math.max(1, toNum(payload.time_compression_factor, 1)),
     exit_portal_active: toBool(payload.exit_portal_active, false),
+    exodus_ships_completed: Math.max(
+      0,
+      Math.min(EXODUS_FLEET_TARGET_SHIPS, Math.floor(toNum(payload.exodus_ships_completed, 0))),
+    ),
+    exodus_fleet_ignited: toBool(payload.exodus_fleet_ignited, false),
+    calendar_forecast: normalizeCalendarForecast(payload.calendar_forecast),
+    discovered_monolith_count: Math.max(0, Math.floor(toNum(payload.discovered_monolith_count, 0))),
+    unexcavated_monolith_count: Math.max(
+      0,
+      Math.floor(toNum(payload.unexcavated_monolith_count, 0)),
+    ),
   };
 }
 
@@ -413,6 +517,15 @@ export function decodeServerFrame(buffer: ArrayBuffer | Uint8Array): ServerFrame
         progression_level: normalizeProgressionLevel(obj.progression_level),
         giant_moon_present: toBool(obj.giant_moon_present, false),
         heartbeat_interval_secs: toNum(obj.heartbeat_interval_secs, 15),
+        pioneer_greeting:
+          typeof obj.pioneer_greeting === 'string' && obj.pioneer_greeting.length > 0
+            ? obj.pioneer_greeting
+            : null,
+        exodus_ships_completed: Math.max(
+          0,
+          Math.min(EXODUS_FLEET_TARGET_SHIPS, Math.floor(toNum(obj.exodus_ships_completed, 0))),
+        ),
+        exodus_fleet_ignited: toBool(obj.exodus_fleet_ignited, false),
       };
 
     case 'SKY_OBSERVATION': {
@@ -447,6 +560,10 @@ export function decodeServerFrame(buffer: ArrayBuffer | Uint8Array): ServerFrame
           vault_fire_risk: toNum(s.vault_fire_risk, 0),
           surface_temp_kelvin: toNum(s.surface_temp_kelvin, 288.15),
           alive: toBool(s.alive, true),
+          tech_era: normalizeTechEra(s.tech_era),
+          active_sage_persona: toStr(s.active_sage_persona, ''),
+          vault_depth_tier: Math.max(1, Math.min(9, Math.floor(toNum(s.vault_depth_tier, 3)))),
+          radio_unlocked: toBool(s.radio_unlocked, false),
         }));
       return {
         type: 'SETTLEMENT_UPDATE',
@@ -476,6 +593,7 @@ export function decodeServerFrame(buffer: ArrayBuffer | Uint8Array): ServerFrame
         code: toStr(obj.code, 'ACK'),
         message: toStr(obj.message, ''),
         circuit_eval,
+        calendar_forecast: normalizeCalendarForecast(obj.calendar_forecast),
       };
     }
 
@@ -684,5 +802,10 @@ export function buildOfflinePreviewSnapshot(timeSec: number): SkyObservationSnap
     giant_moon_elevation_rad: 0.36,
     time_compression_factor: 1.0,
     exit_portal_active: false,
+    exodus_ships_completed: 0,
+    exodus_fleet_ignited: false,
+    calendar_forecast: null,
+    discovered_monolith_count: 0,
+    unexcavated_monolith_count: 0,
   };
 }

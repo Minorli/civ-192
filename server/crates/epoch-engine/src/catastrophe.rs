@@ -10,6 +10,8 @@ pub const WATER_FREEZING_KELVIN: f32 = 273.15;
 pub const DRY_ICE_FREEZING_KELVIN: f32 = 194.65;
 /// Solidification threshold of pale-blue translucent oxygen/nitrogen snow (-210 C).
 pub const SOLID_O2_N2_FREEZING_KELVIN: f32 = 63.15;
+/// Temperature hysteresis band (K) preventing snow-phase boundary chattering during warming.
+pub const SNOW_PHASE_HYSTERESIS_KELVIN: f32 = 2.5;
 
 /// Moderate surface temperature window eligible for a Stable Era.
 pub const STABLE_TEMP_MIN_KELVIN: f32 = 265.0;
@@ -91,7 +93,8 @@ impl AtmosphericSnowTracker {
         self.last_phase
     }
 
-    /// Updates elapsed sub-zero cold exposure and computes the active three-stage snow phase.
+    /// Updates elapsed sub-zero cold exposure and computes the active three-stage snow phase
+    /// with upward-warming hysteresis to prevent threshold chattering.
     pub fn update(
         &mut self,
         min_surface_temp_kelvin: f32,
@@ -107,16 +110,45 @@ impl AtmosphericSnowTracker {
                 dt_real_secs.max(0.0) / SECS_PER_DAY
             };
             self.eternal_night_cold_days += delta_days;
-        } else if min_surface_temp_kelvin >= WATER_FREEZING_KELVIN {
+        } else if min_surface_temp_kelvin >= WATER_FREEZING_KELVIN + SNOW_PHASE_HYSTERESIS_KELVIN {
             self.eternal_night_cold_days = 0.0;
         }
 
-        let phase = classify_snow_phase(
+        let raw_phase = classify_snow_phase(
             min_surface_temp_kelvin,
             min_flux_wm2,
             is_eternal_night,
             self.eternal_night_cold_days,
         );
+
+        // Apply warming hysteresis so minor fluctuations around phase boundaries
+        // (273.15 K, 194.65 K, 63.15 K) do not flap between phases.
+        let phase = if snow_phase_severity(raw_phase) < snow_phase_severity(self.last_phase) {
+            match self.last_phase {
+                AtmosphericSnowPhase::WaterSnow
+                    if min_surface_temp_kelvin
+                        < WATER_FREEZING_KELVIN + SNOW_PHASE_HYSTERESIS_KELVIN =>
+                {
+                    AtmosphericSnowPhase::WaterSnow
+                }
+                AtmosphericSnowPhase::DryIceSnow
+                    if min_surface_temp_kelvin
+                        < DRY_ICE_FREEZING_KELVIN + SNOW_PHASE_HYSTERESIS_KELVIN =>
+                {
+                    AtmosphericSnowPhase::DryIceSnow
+                }
+                AtmosphericSnowPhase::SolidOxygenNitrogenSnow
+                    if min_surface_temp_kelvin
+                        < SOLID_O2_N2_FREEZING_KELVIN + SNOW_PHASE_HYSTERESIS_KELVIN =>
+                {
+                    AtmosphericSnowPhase::SolidOxygenNitrogenSnow
+                }
+                _ => raw_phase,
+            }
+        } else {
+            raw_phase
+        };
+
         let transitioned = phase != self.last_phase;
         self.last_phase = phase;
         (phase, transitioned)

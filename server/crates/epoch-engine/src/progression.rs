@@ -3,7 +3,8 @@
 //! -> `Pivot192ChaosUnsolvable` -> `Exodus30x30StarArray`.
 
 use protocol_wire::{
-    format_civ_label, CircuitEvalSummary, EpochEventNotice, GameProgressionLevel, PerturbationKind,
+    format_civ_label, CalendarForecastSnapshot, CircuitEvalSummary, EpochEventNotice,
+    GameProgressionLevel, PerturbationKind,
 };
 
 /// Tracks cross-epoch scientific breakthroughs driving game-level transitions.
@@ -160,6 +161,39 @@ impl ProgressionTracker {
                 event_code: "PROGRESSION_EXODUS_30X30".to_string(),
                 headline: format!("{civ_label} Expedition: 30x30 Star Array Ignition"),
                 detail: "Megascale orbital launch impulse completed; 1,000 starships arranged in a 30x30 synchronous-orbit square star array ignite into 1,000 miniature suns.".to_string(),
+                sim_time_years,
+            });
+        }
+        None
+    }
+
+    /// Evaluates whether a finite-precision (`>= 32`-bit) calendar forecast demonstrates
+    /// exponential chaotic divergence (`>= 0.85`), advancing Level 2 into the Civ #192
+    /// Giant Pendulum Pivot (`Pivot192ChaosUnsolvable`).
+    pub fn evaluate_ephemeris_forecast(
+        &mut self,
+        forecast: &CalendarForecastSnapshot,
+        epoch_id: u64,
+        civ_number: u64,
+        sim_time_years: f64,
+    ) -> Option<EpochEventNotice> {
+        if self.level == GameProgressionLevel::Level2MechanicsAndComputation
+            && forecast.precision_bits >= 32
+            && forecast.chaos_divergence_index >= 0.85
+        {
+            self.level = GameProgressionLevel::Pivot192ChaosUnsolvable;
+            let civ_label = format_civ_label(civ_number);
+            return Some(EpochEventNotice {
+                epoch_id,
+                civ_number,
+                event_code: "PROGRESSION_PIVOT_192".to_string(),
+                headline: format!(
+                    "{civ_label} Giant Pendulum Proof: Three-Body Chaos Unsolvable"
+                ),
+                detail: format!(
+                    "{}-bit ephemeris computation diverged with chaos index {:.2}, confirming positive Lyapunov instability. The Giant Metal Pendulum monument is erected. 游戏最终目标变更为：飞向宇宙，寻找新的家园。",
+                    forecast.precision_bits, forecast.chaos_divergence_index
+                ),
                 sim_time_years,
             });
         }

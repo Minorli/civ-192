@@ -1,12 +1,13 @@
 extends Node3D
 class_name Qin1ComputeDriver
 
-## Dispatches shaders/qin1_flag_formation_compute.glsl via Godot 4 RenderingDevice
-## to animate the Qin-1 Human-Column Computer formation MultiMeshInstance3D.
+## Compiles and dispatches shaders/qin1_flag_formation_compute.comp.txt via Godot 4
+## RenderingDevice / RDShaderSource at runtime (avoiding Godot headless .glsl importer
+## errors while preserving full Vulkan SPIR-V GPU compute execution).
 ## Automatically degrades gracefully to lightweight CPU flag-wave updates when
 ## running under headless/dummy rendering backends without Vulkan compute queues.
 
-const COMPUTE_SHADER_PATH: String = "res://shaders/qin1_flag_formation_compute.glsl"
+const COMPUTE_SHADER_PATH: String = "res://shaders/qin1_flag_formation_compute.comp.txt"
 const SOLDIER_STRIDE_BYTES: int = 64 # 4 x 16-byte vectors matching GLSL std430 struct
 
 @export var grid_cols: int = 64
@@ -63,16 +64,33 @@ func _init_multimesh() -> void:
 
 
 func _init_compute_pipeline() -> void:
-	var shader_file: Resource = load(COMPUTE_SHADER_PATH)
-	if shader_file == null or not (shader_file is RDShaderFile):
+	if not FileAccess.file_exists(COMPUTE_SHADER_PATH):
+		return
+
+	var glsl_source: String = FileAccess.get_file_as_string(COMPUTE_SHADER_PATH)
+	if glsl_source.is_empty():
+		return
+
+	# Strip Godot's optional #[compute] importer header when feeding raw GLSL to RDShaderSource.
+	var stripped := glsl_source.lstrip(" \t\r\n")
+	if stripped.begins_with("#[compute]"):
+		var nl := stripped.find("\n")
+		glsl_source = stripped.substr(nl + 1) if nl != -1 else ""
+	if glsl_source.strip_edges().is_empty():
 		return
 
 	_rd = RenderingServer.create_local_rendering_device()
 	if _rd == null:
 		return
 
-	var spirv: RDShaderSPIRV = (shader_file as RDShaderFile).get_spirv()
+	var shader_source := RDShaderSource.new()
+	shader_source.language = RenderingDevice.SHADER_LANGUAGE_GLSL
+	shader_source.source_compute = glsl_source
+
+	var spirv: RDShaderSPIRV = _rd.shader_compile_spirv_from_source(shader_source)
 	if spirv == null or not spirv.compile_error_compute.is_empty():
+		if spirv != null and not spirv.compile_error_compute.is_empty():
+			push_warning("Qin1ComputeDriver compute compile error: %s" % spirv.compile_error_compute)
 		_rd.free()
 		_rd = null
 		return

@@ -48,6 +48,8 @@ const DEFAULT_LAN_WS_URL: String = "ws://172.16.0.128:9192/ws"
 @export_node_path("Node3D") var pyramid_path: NodePath
 @export_node_path("Node3D") var monuments_path: NodePath
 @export_node_path("Node3D") var dry_vault_path: NodePath
+@export_node_path("Node3D") var monolith_field_path: NodePath
+@export_node_path("Node") var soundscape_path: NodePath
 
 var _world_env: WorldEnvironment
 var _sky_mat: ShaderMaterial
@@ -58,6 +60,8 @@ var _snow_mat: ShaderMaterial
 var _pyramid_node: Node
 var _monuments_node: Node
 var _dry_vault_node: Node
+var _monolith_field_node: Node
+var _soundscape_node: Node
 
 var _native_bridge: Object = null
 var _ws_fallback: WebSocketPeer = null
@@ -124,6 +128,10 @@ func _resolve_scene_refs() -> void:
 		_monuments_node = get_node_or_null(monuments_path)
 	if not dry_vault_path.is_empty():
 		_dry_vault_node = get_node_or_null(dry_vault_path)
+	if not monolith_field_path.is_empty():
+		_monolith_field_node = get_node_or_null(monolith_field_path)
+	if not soundscape_path.is_empty():
+		_soundscape_node = get_node_or_null(soundscape_path)
 
 
 func _init_network_backend() -> void:
@@ -340,10 +348,62 @@ func send_micro_perturbation(kind_code: String = "IRRIGATION_ALBEDO_SHIFT", tier
 	return -1
 
 
+func send_excavate_monolith(monolith_id: int = 0) -> int:
+	var target_id := monolith_id
+	if target_id <= 0 and _monolith_field_node != null and _monolith_field_node.has_method("get_next_monolith_id"):
+		target_id = int(_monolith_field_node.call("get_next_monolith_id"))
+	if target_id <= 0:
+		target_id = int(_current_snapshot.get("discovered_monolith_count", 0)) + 1
+	if not offline_preview_mode and _native_bridge != null and _native_bridge.has_method("cmd_excavate_monolith"):
+		return int(_native_bridge.call("cmd_excavate_monolith", settlement_id, target_id))
+	return -1
+
+
+func send_upgrade_vault() -> int:
+	if not offline_preview_mode and _native_bridge != null and _native_bridge.has_method("cmd_upgrade_vault"):
+		return int(_native_bridge.call("cmd_upgrade_vault", settlement_id))
+	return -1
+
+
+func send_ephemeris_forecast(precision_bits: int = 16) -> int:
+	if not offline_preview_mode and _native_bridge != null and _native_bridge.has_method("cmd_run_ephemeris_forecast"):
+		return int(_native_bridge.call("cmd_run_ephemeris_forecast", settlement_id, precision_bits))
+	return -1
+
+
+func send_build_exodus_ships(ship_batch: int = 100) -> int:
+	if not offline_preview_mode and _native_bridge != null and _native_bridge.has_method("cmd_build_exodus_ships"):
+		return int(_native_bridge.call("cmd_build_exodus_ships", settlement_id, ship_batch))
+	return -1
+
+
+func send_ignite_exodus_fleet() -> int:
+	if _monuments_node != null and _monuments_node.has_method("ignite_exodus_array"):
+		_monuments_node.call("ignite_exodus_array")
+	if _soundscape_node != null and _soundscape_node.has_method("trigger_exodus_ignition_chord"):
+		_soundscape_node.call("trigger_exodus_ignition_chord")
+	if not offline_preview_mode and _native_bridge != null and _native_bridge.has_method("cmd_ignite_exodus_fleet"):
+		return int(_native_bridge.call("cmd_ignite_exodus_fleet", settlement_id))
+	return -1
+
+
+func toggle_sound_muted() -> bool:
+	if _soundscape_node != null and _soundscape_node.has_method("toggle_muted"):
+		return bool(_soundscape_node.call("toggle_muted"))
+	return false
+
+
+func is_sound_muted() -> bool:
+	if _soundscape_node != null and _soundscape_node.has_method("is_muted"):
+		return bool(_soundscape_node.call("is_muted"))
+	return false
+
+
 func poll_bridge_notifications() -> Dictionary:
 	var command_acks: Array = []
 	var epoch_events: Array = []
 	var wakeup_chronicle: String = ""
+	var pioneer_greeting: String = ""
 	var settlements: Array = []
 	var err_text: String = _last_error_text
 
@@ -358,6 +418,8 @@ func poll_bridge_notifications() -> Dictionary:
 				epoch_events = raw_events as Array
 		if _native_bridge.has_method("take_wakeup_chronicle"):
 			wakeup_chronicle = str(_native_bridge.call("take_wakeup_chronicle"))
+		if _native_bridge.has_method("take_pioneer_greeting"):
+			pioneer_greeting = str(_native_bridge.call("take_pioneer_greeting"))
 		if _native_bridge.has_method("get_settlements"):
 			var raw_settlements: Variant = _native_bridge.call("get_settlements")
 			if raw_settlements is Array:
@@ -369,6 +431,7 @@ func poll_bridge_notifications() -> Dictionary:
 		"command_acks": command_acks,
 		"epoch_events": epoch_events,
 		"wakeup_chronicle": wakeup_chronicle,
+		"pioneer_greeting": pioneer_greeting,
 		"settlements": settlements,
 		"last_error": err_text,
 	}
@@ -548,6 +611,10 @@ func _apply_snapshot(snapshot: Dictionary) -> void:
 	var giant_moon_el: float = float(snapshot.get("giant_moon_elevation_rad", 0.25))
 	var time_factor: float = maxf(float(snapshot.get("time_compression_factor", 1.0)), 1.0)
 	var exit_active: bool = bool(snapshot.get("exit_portal_active", false))
+	var exodus_ships: int = int(snapshot.get("exodus_ships_completed", 0))
+	var exodus_ignited: bool = bool(snapshot.get("exodus_fleet_ignited", false))
+	var discovered_monoliths: int = int(snapshot.get("discovered_monolith_count", 0))
+	var unexcavated_monoliths: int = int(snapshot.get("unexcavated_monolith_count", 0))
 
 	if absf(time_factor - _current_time_compression) > 0.01:
 		_current_time_compression = time_factor
@@ -627,8 +694,17 @@ func _apply_snapshot(snapshot: Dictionary) -> void:
 		if _pyramid_node.has_method("set_time_compression"):
 			_pyramid_node.call("set_time_compression", time_factor)
 
-	if _monuments_node != null and _monuments_node.has_method("set_giant_moon_present"):
-		_monuments_node.call("set_giant_moon_present", giant_moon_present)
+	if _monuments_node != null:
+		if _monuments_node.has_method("set_giant_moon_present"):
+			_monuments_node.call("set_giant_moon_present", giant_moon_present)
+		if _monuments_node.has_method("set_fleet_progress"):
+			_monuments_node.call("set_fleet_progress", exodus_ships, exodus_ignited)
+
+	if _monolith_field_node != null and _monolith_field_node.has_method("set_monolith_counts"):
+		_monolith_field_node.call("set_monolith_counts", discovered_monoliths, unexcavated_monoliths)
+
+	if _soundscape_node != null and _soundscape_node.has_method("update_environment"):
+		_soundscape_node.call("update_environment", surface_temp_k, snow_phase, exit_active, exodus_ignited, exodus_ships)
 
 	if _dry_vault_node != null and _dry_vault_node.has_method("set_surface_temperature"):
 		_dry_vault_node.call("set_surface_temperature", surface_temp_k)
@@ -802,6 +878,10 @@ func _build_preview_snapshot(t: float) -> Dictionary:
 		"giant_moon_elevation_rad": 0.26,
 		"time_compression_factor": 1.0,
 		"exit_portal_active": false,
+		"exodus_ships_completed": 300,
+		"exodus_fleet_ignited": false,
+		"discovered_monolith_count": 2,
+		"unexcavated_monolith_count": 3,
 	}
 
 
