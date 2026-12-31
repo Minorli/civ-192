@@ -13,7 +13,7 @@ use std::ops::{Add, Div, Mul, Neg, Sub};
 /// Mantissa precision in bits for all internal celestial phase-space integration.
 pub const MANTISSA_BITS: u32 = 512;
 
-#[cfg(all(unix, feature = "mpfr-rug"))]
+#[cfg(all(unix, feature = "mpfr-rug", not(all(target_os = "macos", target_arch = "x86_64"))))]
 mod backend {
     use super::MANTISSA_BITS;
     use rug::ops::Pow;
@@ -187,7 +187,7 @@ mod backend {
     }
 }
 
-#[cfg(not(all(unix, feature = "mpfr-rug")))]
+#[cfg(not(all(unix, feature = "mpfr-rug", not(all(target_os = "macos", target_arch = "x86_64")))))]
 mod backend {
     use super::MANTISSA_BITS;
     use astro_float::{BigFloat, Consts, Radix, RoundingMode};
