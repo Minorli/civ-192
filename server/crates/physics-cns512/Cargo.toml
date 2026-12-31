@@ -21,3 +21,4 @@ astro-float.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 rug.workspace = true
+gmp-mpfr-sys.workspace = true

@@ -1058,6 +1058,7 @@ name = "physics-cns512"
 version = "0.1.0"
 dependencies = [
  "astro-float",
+ "gmp-mpfr-sys",
  "hex",
  "protocol-wire",
  "rand 0.8.8",
