@@ -13,7 +13,10 @@ uniform vec3 black_flag_color : source_color = vec3(0.06, 0.065, 0.075);
 uniform vec3 bus_pulse_color : source_color = vec3(0.88, 0.68, 0.28);
 uniform vec3 fault_color : source_color = vec3(0.92, 0.14, 0.10);
 
+varying vec4 v_instance_custom;
+
 void vertex() {
+	v_instance_custom = INSTANCE_CUSTOM;
 	float raise = clamp(INSTANCE_CUSTOM.w, 0.0, 1.0);
 	// Modulate flag height cleanly without reallocating geometry.
 	if (VERTEX.y > 0.35) {
@@ -22,9 +25,9 @@ void vertex() {
 }
 
 void fragment() {
-	float flag_state = clamp(INSTANCE_CUSTOM.x, 0.0, 1.0);
-	float pulse = clamp(INSTANCE_CUSTOM.y, 0.0, 1.5);
-	float fault = clamp(INSTANCE_CUSTOM.z, 0.0, 1.0);
+	float flag_state = clamp(v_instance_custom.x, 0.0, 1.0);
+	float pulse = clamp(v_instance_custom.y, 0.0, 1.5);
+	float fault = clamp(v_instance_custom.z, 0.0, 1.0);
 
 	vec3 base_col = mix(white_flag_color, black_flag_color, smoothstep(0.35, 0.65, flag_state));
 	base_col = mix(base_col, bus_pulse_color, clamp(pulse * 0.45, 0.0, 0.65));

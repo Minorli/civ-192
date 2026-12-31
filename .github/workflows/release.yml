@@ -446,11 +446,56 @@ jobs:
 
   docker-publish:
     name: Build & Push Multi-Arch Docker Image
-    needs: verify
+    needs: [build-server]
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - name: Download linux-x86_64 server bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: server-linux-x86_64
+          path: prebuilt/amd64
+
+      - name: Download linux-aarch64 server bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: server-linux-aarch64
+          path: prebuilt/arm64
+
+      - name: Unpack native multi-arch binaries and generate runtime Dockerfile
+        run: |
+          set -euo pipefail
+          mkdir -p oci-ctx/amd64 oci-ctx/arm64
+          tar -xzf prebuilt/amd64/civ192-server-linux-x86_64.tar.gz -C oci-ctx/amd64
+          tar -xzf prebuilt/arm64/civ192-server-linux-aarch64.tar.gz -C oci-ctx/arm64
+          cat <<'EOF' > oci-ctx/Dockerfile.prebuilt
+          FROM debian:bookworm-slim
+          ARG TARGETARCH
+          LABEL org.opencontainers.image.title="civ192-server" \
+                org.opencontainers.image.description="Civilization No. 192 authoritative 512-bit three-body simulation server with embedded WebGPU observatory" \
+                org.opencontainers.image.source="https://github.com/Minorli/civ-192" \
+                org.opencontainers.image.licenses="MIT"
+          RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
+              && rm -rf /var/lib/apt/lists/* \
+              && groupadd --system --gid 10001 civ192 \
+              && useradd --system --uid 10001 --gid civ192 --home-dir /var/lib/civ192 --shell /usr/sbin/nologin civ192 \
+              && mkdir -p /var/lib/civ192 /usr/share/civ192/observatory-dist \
+              && chown -R civ192:civ192 /var/lib/civ192 /usr/share/civ192
+          COPY ${TARGETARCH}/civ192-server /usr/local/bin/civ192-server
+          COPY --chown=civ192:civ192 ${TARGETARCH}/observatory-dist /usr/share/civ192/observatory-dist
+          RUN chmod +x /usr/local/bin/civ192-server
+          ENV CIV192_BIND_ADDR=0.0.0.0:9192 \
+              CIV192_DB_PATH=/var/lib/civ192/universe.db \
+              CIV192_STATIC_DIR=/usr/share/civ192/observatory-dist \
+              CIV192_RUST_LOG=info
+          USER civ192
+          WORKDIR /var/lib/civ192
+          VOLUME ["/var/lib/civ192"]
+          EXPOSE 9192
+          STOPSIGNAL SIGTERM
+          HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+              CMD ["curl", "-fsS", "http://127.0.0.1:9192/api/status"]
+          ENTRYPOINT ["civ192-server"]
+          EOF
 
       - name: Setup QEMU
         uses: docker/setup-qemu-action@v3
@@ -478,13 +523,12 @@ jobs:
       - name: Build and push multi-arch OCI image
         uses: docker/build-push-action@v6
         with:
-          context: .
+          context: oci-ctx
+          file: oci-ctx/Dockerfile.prebuilt
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
 
   publish-release:
     name: Publish GitHub Release

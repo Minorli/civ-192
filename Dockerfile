@@ -22,7 +22,7 @@ RUN npm run build
 #   client-observatory/dist is placed before cargo build so compile-time
 #   static embedding picks up the compiled observatory bundle.
 # -----------------------------------------------------------------------------
-FROM rust:1.85-bookworm AS server-builder
+FROM rust:1-bookworm AS server-builder
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential \
