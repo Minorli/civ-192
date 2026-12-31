@@ -1,0 +1,23 @@
+[package]
+name = "civ192-gdext"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Godot 4 GDExtension binary WebSocket client bridge and 60-144 FPS spherical sky interpolator for Civilization No. 192"
+
+[lib]
+name = "civ192_gdext"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+protocol-wire = { path = "../../server/crates/protocol-wire" }
+godot = "0.2"
+serde = { version = "1.0", features = ["derive"] }
+rmp-serde = "1.3"
+thiserror = "2.0"
+tokio = { version = "1.42", features = ["rt", "net", "time", "sync", "macros"] }
+tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+futures-util = "0.3"
+crossbeam-channel = "0.5"
+url = "2.5"

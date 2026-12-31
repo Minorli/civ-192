@@ -1,0 +1,145 @@
+[gd_scene load_steps=20 format=3]
+
+[ext_resource type="Script" path="res://scripts/sky_rig_controller.gd" id="1_sky_rig"]
+[ext_resource type="Shader" path="res://shaders/trisolaran_sky_polarization.gdshader" id="2_sky_shader"]
+[ext_resource type="Shader" path="res://shaders/atmospheric_freeze_snow.gdshader" id="3_snow_shader"]
+[ext_resource type="Shader" path="res://shaders/qin1_flag_instance.gdshader" id="4_qin1_shader"]
+[ext_resource type="Script" path="res://scripts/qin1_compute_driver.gd" id="5_qin1_driver"]
+[ext_resource type="PackedScene" path="res://scenes/zhaoge_pyramid.tscn" id="6_pyramid"]
+[ext_resource type="PackedScene" path="res://scenes/mozi_universe_machine.tscn" id="7_mozi"]
+[ext_resource type="PackedScene" path="res://scenes/dry_vault_and_dehydration.tscn" id="8_dry_vault"]
+[ext_resource type="PackedScene" path="res://scenes/monuments_and_exodus.tscn" id="9_monuments"]
+[ext_resource type="Script" path="res://scripts/client_updater.gd" id="10_client_updater"]
+
+[sub_resource type="ShaderMaterial" id="sky_mat"]
+shader = ExtResource("2_sky_shader")
+shader_parameter/surface_temp_kelvin = 274.0
+shader_parameter/snow_phase = 0
+shader_parameter/radiative_flux_wm2 = 1361.0
+shader_parameter/giant_moon_present = true
+shader_parameter/giant_moon_dir = Vector3(-0.52, 0.26, -0.81)
+
+[sub_resource type="Sky" id="sky_res"]
+sky_material = SubResource("sky_mat")
+
+[sub_resource type="Environment" id="env_res"]
+background_mode = 2
+sky = SubResource("sky_res")
+tonemap_mode = 3
+tonemap_exposure = 1.0
+sdfgi_enabled = true
+sdfgi_use_occlusion = true
+glow_enabled = true
+glow_intensity = 0.65
+glow_bloom = 0.18
+volumetric_fog_enabled = true
+volumetric_fog_density = 0.004
+volumetric_fog_albedo = Color(0.76, 0.8, 0.88, 1)
+
+[sub_resource type="ShaderMaterial" id="terrain_mat"]
+shader = ExtResource("3_snow_shader")
+shader_parameter/snow_phase = 0
+shader_parameter/snow_accumulation = 0.0
+shader_parameter/surface_temp_kelvin = 274.0
+shader_parameter/is_falling_flake = false
+
+[sub_resource type="PlaneMesh" id="terrain_mesh"]
+size = Vector2(480, 480)
+subdivide_width = 64
+subdivide_depth = 64
+
+[sub_resource type="ParticleProcessMaterial" id="snow_process_mat"]
+emission_shape = 3
+emission_box_extents = Vector3(85, 1.5, 85)
+direction = Vector3(0.08, -1, 0.04)
+spread = 18.0
+initial_velocity_min = 2.0
+initial_velocity_max = 5.5
+gravity = Vector3(0, -1.8, 0)
+scale_min = 0.6
+scale_max = 1.6
+
+[sub_resource type="ShaderMaterial" id="snow_flake_mat"]
+shader = ExtResource("3_snow_shader")
+shader_parameter/snow_phase = 0
+shader_parameter/is_falling_flake = true
+
+[sub_resource type="QuadMesh" id="snow_flake_mesh"]
+material = SubResource("snow_flake_mat")
+size = Vector2(0.18, 0.18)
+
+[sub_resource type="ShaderMaterial" id="qin1_mat"]
+shader = ExtResource("4_qin1_shader")
+
+[node name="MainWorld" type="Node3D"]
+script = ExtResource("1_sky_rig")
+world_environment_path = NodePath("WorldEnvironment")
+sun_light_0_path = NodePath("SunLight0")
+sun_light_1_path = NodePath("SunLight1")
+sun_light_2_path = NodePath("SunLight2")
+terrain_mesh_path = NodePath("GobiTerrain")
+snow_particles_path = NodePath("AtmosphericSnowParticles")
+pyramid_path = NodePath("ZhaogePyramid")
+monuments_path = NodePath("MonumentsAndExodus")
+dry_vault_path = NodePath("DryVaultAndDehydration")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("env_res")
+
+[node name="SunLight0" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.731689, -0.252168, 0.633282, 0, 0.928917, 0.370288, -0.681639, -0.270936, 0.679678, 0, 40, 0)
+light_color = Color(1, 0.95, 0.88, 1)
+light_energy = 2.4
+shadow_enabled = true
+
+[node name="SunLight1" type="DirectionalLight3D" parent="."]
+visible = false
+light_color = Color(0.76, 0.86, 1, 1)
+light_energy = 0.25
+shadow_enabled = true
+
+[node name="SunLight2" type="DirectionalLight3D" parent="."]
+visible = false
+light_color = Color(0.76, 0.86, 1, 1)
+light_energy = 0.2
+shadow_enabled = true
+
+[node name="GobiTerrain" type="MeshInstance3D" parent="."]
+material_override = SubResource("terrain_mat")
+mesh = SubResource("terrain_mesh")
+
+[node name="AtmosphericSnowParticles" type="GPUParticles3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 46, 0)
+emitting = false
+amount = 6000
+lifetime = 12.0
+process_material = SubResource("snow_process_mat")
+draw_pass_1 = SubResource("snow_flake_mesh")
+material_override = SubResource("snow_flake_mat")
+
+[node name="ZhaogePyramid" parent="." instance=ExtResource("6_pyramid")]
+
+[node name="MoziUniverseMachine" parent="." instance=ExtResource("7_mozi")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 18.2, -16.4)
+
+[node name="DryVaultAndDehydration" parent="." instance=ExtResource("8_dry_vault")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 46, 0, -14)
+
+[node name="MonumentsAndExodus" parent="." instance=ExtResource("9_monuments")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -56, 0, -28)
+
+[node name="Qin1FormationField" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -88)
+script = ExtResource("5_qin1_driver")
+multimesh_path = NodePath("SoldiersMultiMesh")
+
+[node name="SoldiersMultiMesh" type="MultiMeshInstance3D" parent="Qin1FormationField"]
+material_override = SubResource("qin1_mat")
+
+[node name="ObserverCamera" type="Camera3D" parent="."]
+transform = Transform3D(0.980067, -0.025812, 0.196985, 0, 0.991529, 0.129888, -0.198669, -0.127299, 0.971765, 16, 14, 58)
+fov = 62.0
+far = 1800.0
+
+[node name="ClientUpdater" type="Node" parent="."]
+script = ExtResource("10_client_updater")

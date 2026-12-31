@@ -1,0 +1,552 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+  packages: write
+
+env:
+  CARGO_TERM_COLOR: always
+  GODOT_VERSION: "4.3-stable"
+  IMAGE_NAME: ghcr.io/minorli/civ-192-server
+
+jobs:
+  verify:
+    name: Editorial & Canon Guard
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run zero-emoji and canonical fidelity check
+        run: python3 scripts/verify_zero_emoji.py
+
+  build-observatory:
+    name: Build Observatory Static Bundle
+    needs: verify
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: client-observatory
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies and build
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci --no-audit --no-fund
+          else
+            npm install --no-audit --no-fund
+          fi
+          npx tsc --noEmit
+          npm run build
+
+      - name: Upload observatory dist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: observatory-dist
+          path: client-observatory/dist
+          if-no-files-found: error
+
+  build-server:
+    name: Build Server (${{ matrix.asset_label }})
+    needs: build-observatory
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - asset_label: linux-x86_64
+            os: ubuntu-latest
+            targets: x86_64-unknown-linux-gnu
+            archive: civ192-server-linux-x86_64.tar.gz
+            platform: linux
+          - asset_label: linux-aarch64
+            os: ubuntu-24.04-arm
+            targets: aarch64-unknown-linux-gnu
+            archive: civ192-server-linux-aarch64.tar.gz
+            platform: linux
+          - asset_label: macos-universal
+            os: macos-latest
+            targets: aarch64-apple-darwin x86_64-apple-darwin
+            archive: civ192-server-macos-universal.tar.gz
+            platform: macos
+          - asset_label: windows-x86_64
+            os: windows-latest
+            targets: x86_64-pc-windows-msvc
+            archive: civ192-server-windows-x86_64.zip
+            platform: windows
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download observatory dist bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: observatory-dist
+          path: client-observatory/dist
+
+      - name: Install Linux native build dependencies
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            m4 \
+            pkg-config \
+            diffutils \
+            file \
+            patch
+
+      - name: Install macOS native build dependencies
+        if: matrix.platform == 'macos'
+        run: brew install m4 || true
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.targets }}
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "server -> target"
+          key: server-${{ matrix.asset_label }}
+
+      - name: Build and package (Linux)
+        if: matrix.platform == 'linux'
+        env:
+          CIV192_STATIC_DIR: ${{ github.workspace }}/client-observatory/dist
+        run: |
+          set -euo pipefail
+          cargo build --manifest-path server/Cargo.toml --release -p net-ws --bin civ192-server --target "${{ matrix.targets }}"
+          mkdir -p staging/observatory-dist
+          cp "server/target/${{ matrix.targets }}/release/civ192-server" staging/civ192-server
+          strip staging/civ192-server
+          cp -r client-observatory/dist/. staging/observatory-dist/
+          mkdir -p release-out
+          tar -C staging -czf "release-out/${{ matrix.archive }}" .
+          (cd release-out && sha256sum "${{ matrix.archive }}" > "${{ matrix.archive }}.sha256")
+
+      - name: Build and package (macOS Universal)
+        if: matrix.platform == 'macos'
+        env:
+          CIV192_STATIC_DIR: ${{ github.workspace }}/client-observatory/dist
+        run: |
+          set -euo pipefail
+          cargo build --manifest-path server/Cargo.toml --release -p net-ws --bin civ192-server --target aarch64-apple-darwin
+          cargo build --manifest-path server/Cargo.toml --release -p net-ws --bin civ192-server --target x86_64-apple-darwin
+          mkdir -p staging/observatory-dist
+          lipo -create \
+            server/target/aarch64-apple-darwin/release/civ192-server \
+            server/target/x86_64-apple-darwin/release/civ192-server \
+            -output staging/civ192-server
+          chmod +x staging/civ192-server
+          cp -r client-observatory/dist/. staging/observatory-dist/
+          mkdir -p release-out
+          tar -C staging -czf "release-out/${{ matrix.archive }}" .
+          (cd release-out && shasum -a 256 "${{ matrix.archive }}" > "${{ matrix.archive }}.sha256")
+
+      - name: Build and package (Windows x86_64)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        env:
+          CIV192_STATIC_DIR: ${{ github.workspace }}\client-observatory\dist
+        run: |
+          $ErrorActionPreference = "Stop"
+          cargo build --manifest-path server/Cargo.toml --release -p net-ws --bin civ192-server --target x86_64-pc-windows-msvc
+          New-Item -ItemType Directory -Force -Path staging/observatory-dist, release-out | Out-Null
+          Copy-Item server/target/x86_64-pc-windows-msvc/release/civ192-server.exe staging/civ192-server.exe
+          Copy-Item -Recurse client-observatory/dist/* staging/observatory-dist/
+          Compress-Archive -Path staging/* -DestinationPath "release-out/${{ matrix.archive }}" -Force
+          $hash = (Get-FileHash -Algorithm SHA256 "release-out/${{ matrix.archive }}").Hash.ToLower()
+          "$hash  ${{ matrix.archive }}" | Out-File -Encoding ascii "release-out/${{ matrix.archive }}.sha256"
+
+      - name: Upload server release asset
+        uses: actions/upload-artifact@v4
+        with:
+          name: server-${{ matrix.asset_label }}
+          path: release-out/*
+          if-no-files-found: error
+
+  build-client-native:
+    name: Build Native Client (${{ matrix.asset_label }})
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - asset_label: windows-x86_64
+            os: windows-latest
+            targets: x86_64-pc-windows-msvc
+            archive: civ192-client-windows-x86_64.zip
+            platform: windows
+          - asset_label: macos-universal
+            os: macos-latest
+            targets: aarch64-apple-darwin x86_64-apple-darwin
+            archive: civ192-client-macos-universal.dmg
+            platform: macos
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.targets }}
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "client-native/gdextension -> target"
+          key: gdext-${{ matrix.asset_label }}
+
+      - name: Install Godot 4 and export templates (Windows)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ver = $env:GODOT_VERSION
+          $baseUrl = "https://github.com/godotengine/godot/releases/download/$ver"
+          $godotZip = "Godot_v${ver}_win64.exe.zip"
+          $tpz = "Godot_v${ver}_export_templates.tpz"
+          Invoke-WebRequest -Uri "$baseUrl/$godotZip" -OutFile $godotZip
+          Expand-Archive -Path $godotZip -DestinationPath "$env:RUNNER_TEMP\godot" -Force
+          $tplDir = "$env:APPDATA\Godot\export_templates\$($ver -replace '-', '.')"
+          New-Item -ItemType Directory -Force -Path $tplDir | Out-Null
+          Invoke-WebRequest -Uri "$baseUrl/$tpz" -OutFile $tpz
+          Expand-Archive -Path $tpz -DestinationPath "$env:RUNNER_TEMP\templates" -Force
+          Move-Item "$env:RUNNER_TEMP\templates\templates\*" $tplDir -Force
+          Add-Content -Path $env:GITHUB_PATH -Value "$env:RUNNER_TEMP\godot"
+
+      - name: Ensure Godot export_presets.cfg (Windows)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $cfgPath = Join-Path $PWD "client-native/export_presets.cfg"
+          if (-not (Test-Path $cfgPath)) {
+            $cfg = @'
+          [preset.0]
+
+          name="Windows Desktop"
+          platform="Windows Desktop"
+          runnable=true
+          dedicated_server=false
+          custom_features=""
+          export_filter="all_resources"
+          include_filter=""
+          exclude_filter=""
+          export_path=""
+          encryption_include_filters=""
+          encryption_exclude_filters=""
+          encrypt_pck=false
+          encrypt_directory=false
+
+          [preset.0.options]
+
+          binary_format/architecture="x86_64"
+          architecture/x86_64=true
+          binary_format/embed_pck=false
+          codesign/enable=false
+          application/modify_resources=false
+
+          [preset.1]
+
+          name="macOS"
+          platform="macOS"
+          runnable=true
+          dedicated_server=false
+          custom_features=""
+          export_filter="all_resources"
+          include_filter=""
+          exclude_filter=""
+          export_path=""
+          encryption_include_filters=""
+          encryption_exclude_filters=""
+          encrypt_pck=false
+          encrypt_directory=false
+
+          [preset.1.options]
+
+          binary_format/architecture="universal"
+          application/bundle_identifier="com.minorli.civ192"
+          codesign/enable=false
+          notarization/enable=false
+          '@
+            [System.IO.File]::WriteAllText($cfgPath, ($cfg -replace "`r`n", "`n") + "`n", [System.Text.UTF8Encoding]::new($false))
+          }
+
+      - name: Build GDExtension and export Godot client (Windows x86_64)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          cargo build --manifest-path client-native/gdextension/Cargo.toml --release --target x86_64-pc-windows-msvc
+          New-Item -ItemType Directory -Force -Path client-native/bin/windows, staging, release-out | Out-Null
+          Copy-Item client-native/gdextension/target/x86_64-pc-windows-msvc/release/civ192_gdext.dll client-native/bin/windows/ -Force
+          $godotBin = "Godot_v$($env:GODOT_VERSION)_win64_console.exe"
+          & $godotBin --headless --path client-native --export-release "Windows Desktop" "$PWD\staging\civ192-client.exe"
+          Copy-Item client-native/bin/windows/civ192_gdext.dll staging/ -Force
+          Compress-Archive -Path staging/* -DestinationPath "release-out/${{ matrix.archive }}" -Force
+          $hash = (Get-FileHash -Algorithm SHA256 "release-out/${{ matrix.archive }}").Hash.ToLower()
+          "$hash  ${{ matrix.archive }}" | Out-File -Encoding ascii "release-out/${{ matrix.archive }}.sha256"
+
+      - name: Install Godot 4 and export templates (macOS)
+        if: matrix.platform == 'macos'
+        run: |
+          set -euo pipefail
+          ver="${GODOT_VERSION}"
+          base_url="https://github.com/godotengine/godot/releases/download/${ver}"
+          curl -fsSL -o /tmp/godot.zip "${base_url}/Godot_v${ver}_macos.universal.zip"
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          tpl_ver="${ver//-/.}"
+          tpl_dir="${HOME}/Library/Application Support/Godot/export_templates/${tpl_ver}"
+          mkdir -p "${tpl_dir}"
+          curl -fsSL -o /tmp/templates.tpz "${base_url}/Godot_v${ver}_export_templates.tpz"
+          unzip -q /tmp/templates.tpz -d /tmp/templates
+          mv /tmp/templates/templates/* "${tpl_dir}/"
+
+      - name: Ensure Godot export_presets.cfg (macOS)
+        if: matrix.platform == 'macos'
+        run: |
+          set -euo pipefail
+          if [ ! -f client-native/export_presets.cfg ]; then
+            cat <<'EOF' > client-native/export_presets.cfg
+          [preset.0]
+
+          name="Windows Desktop"
+          platform="Windows Desktop"
+          runnable=true
+          dedicated_server=false
+          custom_features=""
+          export_filter="all_resources"
+          include_filter=""
+          exclude_filter=""
+          export_path=""
+          encryption_include_filters=""
+          encryption_exclude_filters=""
+          encrypt_pck=false
+          encrypt_directory=false
+
+          [preset.0.options]
+
+          binary_format/architecture="x86_64"
+          architecture/x86_64=true
+          binary_format/embed_pck=false
+          codesign/enable=false
+          application/modify_resources=false
+
+          [preset.1]
+
+          name="macOS"
+          platform="macOS"
+          runnable=true
+          dedicated_server=false
+          custom_features=""
+          export_filter="all_resources"
+          include_filter=""
+          exclude_filter=""
+          export_path=""
+          encryption_include_filters=""
+          encryption_exclude_filters=""
+          encrypt_pck=false
+          encrypt_directory=false
+
+          [preset.1.options]
+
+          binary_format/architecture="universal"
+          application/bundle_identifier="com.minorli.civ192"
+          codesign/enable=false
+          notarization/enable=false
+          EOF
+          fi
+
+      - name: Build GDExtension and export Godot client (macOS Universal)
+        if: matrix.platform == 'macos'
+        run: |
+          set -euo pipefail
+          cargo build --manifest-path client-native/gdextension/Cargo.toml --release --target aarch64-apple-darwin
+          cargo build --manifest-path client-native/gdextension/Cargo.toml --release --target x86_64-apple-darwin
+          mkdir -p client-native/bin/macos staging release-out
+          lipo -create \
+            client-native/gdextension/target/aarch64-apple-darwin/release/libciv192_gdext.dylib \
+            client-native/gdextension/target/x86_64-apple-darwin/release/libciv192_gdext.dylib \
+            -output client-native/bin/macos/libciv192_gdext.dylib
+          /tmp/godot/Godot.app/Contents/MacOS/Godot --headless --path client-native --export-release "macOS" "${PWD}/staging/civ192.app"
+          hdiutil create -volname "civ-192" -srcfolder staging -ov -format UDZO "release-out/${{ matrix.archive }}"
+          (cd release-out && shasum -a 256 "${{ matrix.archive }}" > "${{ matrix.archive }}.sha256")
+
+      - name: Upload native client release asset
+        uses: actions/upload-artifact@v4
+        with:
+          name: client-${{ matrix.asset_label }}
+          path: release-out/*
+          if-no-files-found: error
+
+  docker-publish:
+    name: Build & Push Multi-Arch Docker Image
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE_NAME }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest
+
+      - name: Build and push multi-arch OCI image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-server, build-client-native, docker-publish]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download server release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist-assets
+          pattern: server-*
+          merge-multiple: true
+
+      - name: Download native client release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist-assets
+          pattern: client-*
+          merge-multiple: true
+
+      - name: Consolidate SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          cd dist-assets
+          cat *.sha256 | sort -k2 > SHA256SUMS.txt
+          rm -f *.sha256
+          ls -lh
+
+      - name: Generate release-manifest.json
+        env:
+          MIN_COMPATIBLE_CLIENT_VERSION: "0.1.0"
+          PROTOCOL_VERSION: "1"
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          dist_dir = Path("dist-assets")
+          tag = os.environ["GITHUB_REF_NAME"]
+          version = tag.lstrip("v")
+          repo_slug = os.environ.get("GITHUB_REPOSITORY", "Minorli/civ-192")
+          repository = f"https://github.com/{repo_slug}"
+          protocol_version = int(os.environ.get("PROTOCOL_VERSION", "1"))
+          min_client_version = os.environ.get("MIN_COMPATIBLE_CLIENT_VERSION", "0.1.0")
+          published_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+          sha_map = {}
+          sha_file = dist_dir / "SHA256SUMS.txt"
+          for raw_line in sha_file.read_text(encoding="utf-8").splitlines():
+              line = raw_line.strip()
+              if not line:
+                  continue
+              parts = line.split()
+              if len(parts) >= 2:
+                  digest = parts[0].lower()
+                  fname = parts[-1].lstrip("*")
+                  sha_map[fname] = digest
+
+          asset_specs = {
+              "windows-x86_64": "civ192-client-windows-x86_64.zip",
+              "macos-universal": "civ192-client-macos-universal.dmg",
+              "server-linux-x86_64": "civ192-server-linux-x86_64.tar.gz",
+              "server-linux-aarch64": "civ192-server-linux-aarch64.tar.gz",
+              "server-macos-universal": "civ192-server-macos-universal.tar.gz",
+              "server-windows-x86_64": "civ192-server-windows-x86_64.zip",
+          }
+
+          assets = {}
+          for key, filename in asset_specs.items():
+              artifact = dist_dir / filename
+              if not artifact.is_file():
+                  raise SystemExit(f"missing expected release asset: {filename}")
+              digest = sha_map.get(filename)
+              if not digest:
+                  raise SystemExit(f"missing SHA-256 entry in SHA256SUMS.txt for: {filename}")
+              assets[key] = {
+                  "filename": filename,
+                  "url": f"{repository}/releases/download/{tag}/{filename}",
+                  "sha256": digest,
+                  "size_bytes": artifact.stat().st_size,
+              }
+
+          manifest = {
+              "tag": tag,
+              "version": version,
+              "protocol_version": protocol_version,
+              "min_compatible_client_version": min_client_version,
+              "published_at": published_at,
+              "repository": repository,
+              "assets": assets,
+          }
+
+          out_path = dist_dir / "release-manifest.json"
+          out_path.write_text(
+              json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
+              encoding="utf-8",
+          )
+          print(out_path.read_text(encoding="utf-8"))
+          PY
+
+      - name: Publish release with assets
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist-assets/*

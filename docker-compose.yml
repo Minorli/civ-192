@@ -1,0 +1,32 @@
+services:
+  civ192-server:
+    image: ${CIV192_IMAGE:-ghcr.io/minorli/civ-192-server:latest}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: civ192-server
+    restart: unless-stopped
+    stop_grace_period: 30s
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "${CIV192_HOST_BIND:-0.0.0.0}:${CIV192_HOST_PORT:-9192}:9192"
+    environment:
+      CIV192_BIND_ADDR: ${CIV192_BIND_ADDR:-0.0.0.0:9192}
+      CIV192_DB_PATH: ${CIV192_DB_PATH:-/var/lib/civ192/universe.db}
+      CIV192_STATIC_DIR: ${CIV192_STATIC_DIR:-/usr/share/civ192/observatory-dist}
+      CIV192_RUST_LOG: ${CIV192_RUST_LOG:-info}
+      TZ: ${TZ:-UTC}
+    volumes:
+      - "${CIV192_DATA_DIR:-./data}:/var/lib/civ192"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9192/api/status"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"

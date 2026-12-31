@@ -1,0 +1,21 @@
+{
+  "name": "civ192-client-observatory",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Civilization No. 192 (civ-192) WebGPU Watchman Observatory and Chronicle Terminal",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host"
+  },
+  "dependencies": {
+    "@msgpack/msgpack": "^3.1.2"
+  },
+  "devDependencies": {
+    "@webgpu/types": "^0.1.60",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.0"
+  }
+}

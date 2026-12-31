@@ -1,0 +1,104 @@
+[gd_scene load_steps=11 format=3]
+
+[ext_resource type="Script" path="res://scripts/dehydration_controller.gd" id="1_dehy_script"]
+
+[sub_resource type="StandardMaterial3D" id="mat_vault_stone"]
+albedo_color = Color(0.24, 0.23, 0.22, 1)
+roughness = 0.92
+
+[sub_resource type="StandardMaterial3D" id="mat_leather_roll"]
+albedo_color = Color(0.56, 0.44, 0.31, 1)
+roughness = 0.86
+
+[sub_resource type="StandardMaterial3D" id="mat_citizen_robe"]
+albedo_color = Color(0.42, 0.37, 0.3, 1)
+roughness = 0.9
+
+[sub_resource type="StandardMaterial3D" id="mat_lake_water"]
+albedo_color = Color(0.08, 0.24, 0.34, 0.84)
+transparency = 1
+roughness = 0.06
+metallic = 0.15
+
+[sub_resource type="CylinderMesh" id="mesh_vault_body"]
+material = SubResource("mat_vault_stone")
+top_radius = 4.2
+bottom_radius = 5.4
+height = 11.0
+radial_segments = 16
+
+[sub_resource type="CylinderMesh" id="mesh_vault_spire"]
+material = SubResource("mat_vault_stone")
+top_radius = 0.35
+bottom_radius = 4.4
+height = 7.5
+radial_segments = 12
+
+[sub_resource type="CylinderMesh" id="mesh_roll"]
+material = SubResource("mat_leather_roll")
+top_radius = 0.24
+bottom_radius = 0.24
+height = 1.65
+radial_segments = 16
+
+[sub_resource type="CapsuleMesh" id="mesh_standing"]
+material = SubResource("mat_citizen_robe")
+radius = 0.34
+height = 1.8
+
+[sub_resource type="PlaneMesh" id="mesh_lake"]
+size = Vector2(22, 22)
+
+[node name="DryVaultAndDehydration" type="Node3D"]
+script = ExtResource("1_dehy_script")
+
+[node name="DryVaultSpire" type="Node3D" parent="."]
+
+[node name="VaultTower" type="MeshInstance3D" parent="DryVaultSpire"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 5.5, 0)
+mesh = SubResource("mesh_vault_body")
+
+[node name="GothicSpireRoof" type="MeshInstance3D" parent="DryVaultSpire"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 14.75, 0)
+mesh = SubResource("mesh_vault_spire")
+
+[node name="LeatherRollStacks" type="Node3D" parent="DryVaultSpire"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.2, 0.35, 3.8)
+
+[node name="RollA" type="MeshInstance3D" parent="DryVaultSpire/LeatherRollStacks"]
+transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0)
+mesh = SubResource("mesh_roll")
+
+[node name="RollB" type="MeshInstance3D" parent="DryVaultSpire/LeatherRollStacks"]
+transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0.56)
+mesh = SubResource("mesh_roll")
+
+[node name="RollC" type="MeshInstance3D" parent="DryVaultSpire/LeatherRollStacks"]
+transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, 0, 0.44, 0.28)
+mesh = SubResource("mesh_roll")
+
+[node name="CombustionFireLight" type="OmniLight3D" parent="DryVaultSpire"]
+visible = false
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 8.2, 5.6)
+light_color = Color(0.18, 0.88, 0.76, 1)
+light_energy = 0.0
+omni_range = 28.0
+
+[node name="CitizenAvatar" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -8.5, 0, 6.2)
+
+[node name="StandingMesh" type="MeshInstance3D" parent="CitizenAvatar"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.9, 0)
+mesh = SubResource("mesh_standing")
+
+[node name="LeatherRollMesh" type="MeshInstance3D" parent="CitizenAvatar"]
+visible = false
+transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, 0, 0.25, 0)
+mesh = SubResource("mesh_roll")
+
+[node name="RehydrationLake" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14.5, 0.08, 12.0)
+
+[node name="WaterSurface" type="MeshInstance3D" parent="RehydrationLake"]
+material_override = SubResource("mat_lake_water")
+mesh = SubResource("mesh_lake")

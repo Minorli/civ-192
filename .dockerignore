@@ -1,0 +1,43 @@
+# Version control & CI metadata
+.git
+.github
+.gitignore
+
+# Environment & local secrets
+.env
+.env.*
+!.env.example
+
+# Build artifacts & caches
+**/target
+**/node_modules
+client-observatory/dist
+**/.vite
+.godot
+builds
+*.dmg
+*.exe
+*.pck
+
+# Runtime databases & archives
+data
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+chronicle-season-*.json
+
+# Non-server directories not required for container build
+client-native
+docs
+assets
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.vscode
+.idea

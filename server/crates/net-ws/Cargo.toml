@@ -1,0 +1,32 @@
+[package]
+name = "net-ws"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Single-port (:9192) HTTP + Binary WebSocket authoritative server and admin reset CLI for civ-192"
+
+[[bin]]
+name = "civ192-server"
+path = "src/main.rs"
+
+[dependencies]
+protocol-wire.workspace = true
+physics-cns512.workspace = true
+epoch-engine.workspace = true
+heritage-vault.workspace = true
+tokio.workspace = true
+axum.workspace = true
+tower-http.workspace = true
+futures-util.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rmp-serde.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+anyhow.workspace = true
+chrono.workspace = true
+
+[dev-dependencies]
+tokio-tungstenite.workspace = true
+reqwest.workspace = true

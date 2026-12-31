@@ -1,0 +1,110 @@
+[gd_scene load_steps=12 format=3]
+
+[ext_resource type="Script" path="res://scripts/exodus_star_array.gd" id="1_exodus_script"]
+
+[sub_resource type="StandardMaterial3D" id="mat_steel_gantry"]
+albedo_color = Color(0.24, 0.26, 0.29, 1)
+metallic = 0.85
+roughness = 0.42
+
+[sub_resource type="StandardMaterial3D" id="mat_pendulum_bob"]
+albedo_color = Color(0.62, 0.65, 0.68, 1)
+metallic = 0.94
+roughness = 0.22
+
+[sub_resource type="StandardMaterial3D" id="mat_un_plaza"]
+albedo_color = Color(0.32, 0.31, 0.29, 1)
+roughness = 0.88
+
+[sub_resource type="StandardMaterial3D" id="mat_moon_marker"]
+albedo_color = Color(0.72, 0.7, 0.66, 1)
+roughness = 0.95
+emission_enabled = true
+emission = Color(0.22, 0.21, 0.2, 1)
+emission_energy_multiplier = 0.35
+
+[sub_resource type="CylinderMesh" id="mesh_gantry_pillar"]
+material = SubResource("mat_steel_gantry")
+top_radius = 0.65
+bottom_radius = 1.1
+height = 28.0
+radial_segments = 16
+
+[sub_resource type="BoxMesh" id="mesh_gantry_beam"]
+material = SubResource("mat_steel_gantry")
+size = Vector3(22.0, 1.4, 1.8)
+
+[sub_resource type="CylinderMesh" id="mesh_cable"]
+material = SubResource("mat_steel_gantry")
+top_radius = 0.09
+bottom_radius = 0.09
+height = 21.0
+radial_segments = 8
+
+[sub_resource type="SphereMesh" id="mesh_bob"]
+material = SubResource("mat_pendulum_bob")
+radius = 2.1
+height = 4.2
+radial_segments = 28
+rings = 16
+
+[sub_resource type="BoxMesh" id="mesh_plaza"]
+material = SubResource("mat_un_plaza")
+size = Vector3(36.0, 0.6, 26.0)
+
+[sub_resource type="SphereMesh" id="mesh_moon_hint"]
+material = SubResource("mat_moon_marker")
+radius = 0.5
+height = 1.0
+
+[node name="MonumentsAndExodus" type="Node3D"]
+script = ExtResource("1_exodus_script")
+
+[node name="UNPlazaBase" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.3, 0)
+mesh = SubResource("mesh_plaza")
+
+[node name="PendulumMonument" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.6, 0)
+
+[node name="GantryPillarWest" type="MeshInstance3D" parent="PendulumMonument"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -10.2, 14.0, 0)
+mesh = SubResource("mesh_gantry_pillar")
+
+[node name="GantryPillarEast" type="MeshInstance3D" parent="PendulumMonument"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.2, 14.0, 0)
+mesh = SubResource("mesh_gantry_pillar")
+
+[node name="GantryCrossBeam" type="MeshInstance3D" parent="PendulumMonument"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 27.6, 0)
+mesh = SubResource("mesh_gantry_beam")
+
+[node name="PendulumPivot" type="Node3D" parent="PendulumMonument"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 27.0, 0)
+
+[node name="SuspensionCable" type="MeshInstance3D" parent="PendulumMonument/PendulumPivot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -10.5, 0)
+mesh = SubResource("mesh_cable")
+
+[node name="MetalPendulumBob" type="MeshInstance3D" parent="PendulumMonument/PendulumPivot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -21.0, 0)
+mesh = SubResource("mesh_bob")
+
+[node name="GiantMoonMarker" type="Node3D" parent="."]
+visible = false
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -48.0, 42.0, -120.0)
+
+[node name="ReferenceIndicator" type="MeshInstance3D" parent="GiantMoonMarker"]
+visible = false
+mesh = SubResource("mesh_moon_hint")
+
+[node name="ExodusStarArray" type="Node3D" parent="."]
+
+[node name="FleetMultiMesh" type="MultiMeshInstance3D" parent="ExodusStarArray"]
+visible = false
+
+[node name="DawnIgnitionLight" type="DirectionalLight3D" parent="ExodusStarArray"]
+visible = false
+transform = Transform3D(1, 0, 0, 0, 0.707107, -0.707107, 0, 0.707107, 0.707107, 0, 120, -240)
+light_color = Color(1, 0.94, 0.82, 1)
+light_energy = 0.0

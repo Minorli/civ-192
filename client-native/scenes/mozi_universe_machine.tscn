@@ -1,0 +1,112 @@
+[gd_scene load_steps=12 format=3]
+
+[ext_resource type="Script" path="res://scripts/mozi_machine.gd" id="1_mozi_script"]
+
+[sub_resource type="StandardMaterial3D" id="mat_aged_bronze"]
+albedo_color = Color(0.52, 0.37, 0.19, 1)
+metallic = 0.88
+roughness = 0.32
+
+[sub_resource type="StandardMaterial3D" id="mat_inner_gilded"]
+albedo_color = Color(0.76, 0.58, 0.24, 1)
+metallic = 0.92
+roughness = 0.24
+emission_enabled = true
+emission = Color(0.35, 0.24, 0.08, 1)
+emission_energy_multiplier = 0.6
+
+[sub_resource type="StandardMaterial3D" id="mat_crystal_lens"]
+albedo_color = Color(0.78, 0.92, 0.98, 0.65)
+transparency = 1
+roughness = 0.04
+metallic = 0.1
+
+[sub_resource type="StandardMaterial3D" id="mat_obsidian"]
+albedo_color = Color(0.05, 0.05, 0.06, 1)
+roughness = 0.12
+metallic = 0.25
+
+[sub_resource type="CylinderMesh" id="mesh_pedestal"]
+material = SubResource("mat_obsidian")
+top_radius = 1.4
+bottom_radius = 1.85
+height = 1.2
+radial_segments = 24
+
+[sub_resource type="TorusMesh" id="mesh_outer_shell"]
+material = SubResource("mat_aged_bronze")
+inner_radius = 0.82
+outer_radius = 1.08
+rings = 32
+ring_segments = 16
+
+[sub_resource type="SphereMesh" id="mesh_inner_shell"]
+material = SubResource("mat_inner_gilded")
+radius = 0.64
+height = 1.28
+radial_segments = 24
+rings = 16
+
+[sub_resource type="CylinderMesh" id="mesh_gear"]
+material = SubResource("mat_aged_bronze")
+top_radius = 0.65
+bottom_radius = 0.65
+height = 0.18
+radial_segments = 16
+
+[sub_resource type="CylinderMesh" id="mesh_telescope_tube"]
+material = SubResource("mat_aged_bronze")
+top_radius = 0.12
+bottom_radius = 0.16
+height = 2.6
+radial_segments = 16
+
+[sub_resource type="SphereMesh" id="mesh_lens"]
+material = SubResource("mat_crystal_lens")
+radius = 0.14
+height = 0.12
+radial_segments = 16
+rings = 8
+
+[node name="MoziUniverseMachine" type="Node3D"]
+script = ExtResource("1_mozi_script")
+
+[node name="Pedestal" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.6, 0)
+mesh = SubResource("mesh_pedestal")
+
+[node name="OuterBronzeShell" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.35, 0)
+mesh = SubResource("mesh_outer_shell")
+
+[node name="OuterCrossRing" type="MeshInstance3D" parent="OuterBronzeShell"]
+transform = Transform3D(1, 0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0)
+mesh = SubResource("mesh_outer_shell")
+
+[node name="InnerStarShell" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.35, 0)
+mesh = SubResource("mesh_inner_shell")
+
+[node name="GearAssembly" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.35, 0)
+
+[node name="DriveGearA" type="MeshInstance3D" parent="GearAssembly"]
+transform = Transform3D(1, 0, 0, 0, 0, -1, 0, 1, 0, -0.78, 0, 0)
+mesh = SubResource("mesh_gear")
+
+[node name="DriveGearB" type="MeshInstance3D" parent="GearAssembly"]
+transform = Transform3D(1, 0, 0, 0, 0, -1, 0, 1, 0, 0.78, 0, 0)
+mesh = SubResource("mesh_gear")
+
+[node name="CopperTelescope" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.8, 1.1, 0.8)
+
+[node name="TubePivot" type="Node3D" parent="CopperTelescope"]
+
+[node name="TubeMesh" type="MeshInstance3D" parent="CopperTelescope/TubePivot"]
+transform = Transform3D(1, 0, 0, 0, 0, -1, 0, 1, 0, 0, 0, -0.8)
+mesh = SubResource("mesh_telescope_tube")
+
+[node name="CrystalLens" type="MeshInstance3D" parent="CopperTelescope/TubePivot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -2.1)
+mesh = SubResource("mesh_lens")

@@ -1,0 +1,23 @@
+[package]
+name = "physics-cns512"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "512-bit arbitrary-precision 4-body chaos integrator (IAS15) and Fog-of-Astrophysics optical projector"
+
+[features]
+default = ["mpfr-rug"]
+mpfr-rug = []
+
+[dependencies]
+protocol-wire.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+rand.workspace = true
+sha2.workspace = true
+hex.workspace = true
+astro-float.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rug.workspace = true

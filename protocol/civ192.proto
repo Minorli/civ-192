@@ -1,0 +1,172 @@
+syntax = "proto3";
+
+package civ192.wire.v1;
+
+// Canonical wire schema for Civilization No. 192 (civ-192).
+// Transport: Single-port HTTP/1.1 Upgrade to Binary WebSocket (`GET /ws`, Opcode 0x02).
+// Security Boundary (Fog of Astrophysics):
+//   512-bit phase-space Cartesian coordinates, velocity vectors, stellar masses,
+//   Lyapunov exponents, and adaptive integrator step sizes NEVER cross this boundary.
+
+enum ClientRole {
+  CLIENT_ROLE_SETTLEMENT_OPERATOR = 0;
+  CLIENT_ROLE_OBSERVATORY_WATCHER = 1;
+}
+
+enum PolarizationState {
+  POLARIZATION_SOLAR_CORONA = 0;
+  POLARIZATION_FLYING_STAR = 1;
+}
+
+enum EraClassification {
+  ERA_STABLE = 0;
+  ERA_CHAOTIC = 1;
+}
+
+enum CatastropheKind {
+  CATASTROPHE_NONE = 0;
+  CATASTROPHE_ETERNAL_NIGHT = 1;
+  CATASTROPHE_GIANT_SUN_INFERNO = 2;
+  CATASTROPHE_DUAL_SUN_ZENITH = 3;
+  CATASTROPHE_TRI_SOLAR_ZENITH = 4;
+  CATASTROPHE_TRI_SOLAR_SYZYGY = 5;
+  CATASTROPHE_GREAT_RIP = 6;
+}
+
+enum AtmosphericSnowPhase {
+  SNOW_NONE = 0;
+  SNOW_WATER_CRYSTAL = 1;
+  SNOW_CO2_DRY_ICE = 2;
+  SNOW_SOLID_OXYGEN_NITROGEN = 3;
+}
+
+enum GameProgressionLevel {
+  LEVEL_1_COSMIC_STRUCTURE = 0;
+  LEVEL_2_MECHANICS_AND_HUMAN_COMPUTER = 1;
+  PIVOT_192_CHAOS_UNSOLVABLE = 2;
+  EXODUS_30X30_STAR_ARRAY = 3;
+}
+
+enum LogicGateKind {
+  GATE_NOT = 0;
+  GATE_AND = 1;
+  GATE_OR = 2;
+  GATE_NAND = 3;
+  GATE_NOR = 4;
+  GATE_XOR = 5;
+  GATE_XNOR = 6;
+  GATE_TRI_STATE = 7;
+}
+
+enum PerturbationKind {
+  PERTURBATION_IRRIGATION_ALBEDO = 0;
+  PERTURBATION_INDUSTRIAL_EMISSION = 1;
+  PERTURBATION_DEEP_NUCLEAR_TEST = 2;
+  PERTURBATION_MEGASCALE_PENDULUM = 3;
+}
+
+message StellarOpticalBody {
+  uint32 star_index = 1;
+  float azimuth_rad = 2;
+  float elevation_rad = 3;
+  float angular_diameter_rad = 4;
+  float apparent_magnitude = 5;
+  PolarizationState polarization_state = 6;
+  float transverse_angular_vel = 7;
+  bool eclipsed = 8;
+  bool stationary_omen = 9;
+}
+
+message SkyObservationSnapshot {
+  uint64 epoch_id = 1;
+  uint64 civ_number = 2;
+  uint64 server_tick = 3;
+  double sim_time_years = 4;
+  string settlement_id = 5;
+  float observer_lat_deg = 6;
+  float observer_lon_deg = 7;
+  float surface_radiative_flux_wm2 = 8;
+  float surface_temp_kelvin = 9;
+  repeated float effective_gravity_vec = 10; // [gx, gy, gz] in m/s^2
+  repeated StellarOpticalBody stars = 11;    // Exactly 3 projected solar bodies
+  EraClassification era = 12;
+  CatastropheKind active_catastrophe = 13;
+  AtmosphericSnowPhase snow_phase = 14;
+  bool giant_moon_present = 15;
+  float giant_moon_azimuth_rad = 16;
+  float giant_moon_elevation_rad = 17;
+  double time_compression_factor = 18;
+  bool exit_portal_active = 19;
+}
+
+message ClientHello {
+  uint32 protocol_version = 1;
+  ClientRole role = 2;
+  string player_handle = 3;
+  string settlement_id = 4;
+  uint64 last_known_epoch_id = 5;
+}
+
+message LogicGateNode {
+  uint32 gate_id = 1;
+  LogicGateKind kind = 2;
+  repeated uint32 input_sources = 3;
+}
+
+message DehydrateCommand {
+  string settlement_id = 1;
+  float population_ratio = 2;
+}
+
+message RehydrateCommand {
+  string settlement_id = 1;
+  string vault_batch_id = 2;
+}
+
+message EngraveMonolithCommand {
+  string settlement_id = 1;
+  uint32 stratum_tier = 2;
+  string title = 3;
+  string inscription_payload = 4;
+  float coords_lat_deg = 5;
+  float coords_lon_deg = 6;
+}
+
+message CommitCircuitCommand {
+  string settlement_id = 1;
+  string formation_id = 2;
+  uint32 register_width = 3;
+  repeated uint32 initial_inputs = 4;
+  repeated LogicGateNode gates = 5;
+  uint32 eval_cycles = 6;
+}
+
+message MicroPerturbationCommand {
+  string settlement_id = 1;
+  PerturbationKind kind = 2;
+  uint32 intensity_tier = 3;
+}
+
+message ClientCommand {
+  uint64 client_seq = 1;
+  string idempotency_key = 2;
+  oneof payload {
+    DehydrateCommand dehydrate = 3;
+    RehydrateCommand rehydrate = 4;
+    EngraveMonolithCommand engrave_monolith = 5;
+    CommitCircuitCommand commit_circuit = 6;
+    MicroPerturbationCommand micro_perturbation = 7;
+  }
+}
+
+message Heartbeat {
+  uint64 client_timestamp_ms = 1;
+  uint64 echo_nonce = 2;
+}
+
+message HeartbeatAck {
+  uint64 client_timestamp_ms = 1;
+  uint64 server_timestamp_ms = 2;
+  uint64 echo_nonce = 3;
+  uint64 estimated_rtt_ms = 4;
+}

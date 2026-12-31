@@ -1,0 +1,136 @@
+[gd_scene load_steps=14 format=3]
+
+[ext_resource type="Script" path="res://scripts/zhaoge_pyramid.gd" id="1_pyramid_script"]
+
+[sub_resource type="StandardMaterial3D" id="mat_outer_stone"]
+albedo_color = Color(0.29, 0.26, 0.22, 1)
+roughness = 0.94
+
+[sub_resource type="StandardMaterial3D" id="mat_inner_brick"]
+albedo_color = Color(0.18, 0.16, 0.14, 1)
+roughness = 0.88
+
+[sub_resource type="StandardMaterial3D" id="mat_bronze"]
+albedo_color = Color(0.46, 0.34, 0.2, 1)
+metallic = 0.82
+roughness = 0.38
+
+[sub_resource type="StandardMaterial3D" id="mat_yinyang"]
+albedo_color = Color(0.36, 0.34, 0.3, 1)
+roughness = 0.72
+
+[sub_resource type="StandardMaterial3D" id="mat_skylight_slab"]
+albedo_color = Color(0.22, 0.2, 0.18, 1)
+roughness = 0.9
+
+[sub_resource type="BoxMesh" id="mesh_wall_thick"]
+material = SubResource("mat_outer_stone")
+size = Vector3(36, 16, 3.2)
+
+[sub_resource type="CylinderMesh" id="mesh_floor_plate"]
+material = SubResource("mat_yinyang")
+top_radius = 12.0
+bottom_radius = 12.0
+height = 0.3
+radial_segments = 48
+
+[sub_resource type="CylinderMesh" id="mesh_cauldron"]
+material = SubResource("mat_bronze")
+top_radius = 1.65
+bottom_radius = 1.15
+height = 2.2
+radial_segments = 24
+
+[sub_resource type="BoxMesh" id="mesh_skylight_door"]
+material = SubResource("mat_skylight_slab")
+size = Vector3(4.6, 0.9, 9.2)
+
+[sub_resource type="BoxMesh" id="mesh_tunnel_arch"]
+material = SubResource("mat_inner_brick")
+size = Vector3(6.4, 5.2, 14.0)
+
+[sub_resource type="BoxShape3D" id="shape_exit_trigger"]
+size = Vector3(4.2, 4.2, 2.0)
+
+[sub_resource type="BoxMesh" id="mesh_stair_step"]
+material = SubResource("mat_outer_stone")
+size = Vector3(42, 4.5, 42)
+
+[node name="ZhaogePyramid" type="Node3D"]
+script = ExtResource("1_pyramid_script")
+
+[node name="OuterPlinth" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.25, 0)
+mesh = SubResource("mesh_stair_step")
+
+[node name="InnerSanctuaryFloor" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4.65, 0)
+mesh = SubResource("mesh_floor_plate")
+
+[node name="WallNorth" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 10.2, -16.4)
+mesh = SubResource("mesh_wall_thick")
+
+[node name="WallSouth" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 10.2, 16.4)
+mesh = SubResource("mesh_wall_thick")
+
+[node name="WallWest" type="MeshInstance3D" parent="."]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -16.4, 10.2, 0)
+mesh = SubResource("mesh_wall_thick")
+
+[node name="WallEast" type="MeshInstance3D" parent="."]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 16.4, 10.2, 0)
+mesh = SubResource("mesh_wall_thick")
+
+[node name="RoofSkylight" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 18.2, 0)
+
+[node name="DoorWest" type="MeshInstance3D" parent="RoofSkylight"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.3, 0, 0)
+mesh = SubResource("mesh_skylight_door")
+
+[node name="DoorEast" type="MeshInstance3D" parent="RoofSkylight"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.3, 0, 0)
+mesh = SubResource("mesh_skylight_door")
+
+[node name="BronzeCauldron" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 5.9, 0)
+
+[node name="CauldronMesh" type="MeshInstance3D" parent="BronzeCauldron"]
+mesh = SubResource("mesh_cauldron")
+
+[node name="CauldronFireLight" type="OmniLight3D" parent="BronzeCauldron"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.8, 0)
+light_color = Color(1, 0.52, 0.18, 1)
+light_energy = 3.2
+omni_range = 24.0
+shadow_enabled = true
+
+[node name="ExitTunnel" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.6, 22.0)
+
+[node name="TunnelHousing" type="MeshInstance3D" parent="ExitTunnel"]
+mesh = SubResource("mesh_tunnel_arch")
+
+[node name="ExitPortal" type="Node3D" parent="ExitTunnel"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.8, 7.1)
+
+[node name="ExitSignLabel" type="Label3D" parent="ExitTunnel/ExitPortal"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.1, 0)
+modulate = Color(0.28, 0.08, 0.08, 1)
+text = "EXIT"
+font_size = 96
+outline_size = 12
+
+[node name="ExitGlowLight" type="OmniLight3D" parent="ExitTunnel/ExitPortal"]
+visible = false
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.4, 1.1)
+light_color = Color(1, 0.14, 0.08, 1)
+light_energy = 3.8
+omni_range = 18.0
+
+[node name="ExitTrigger" type="Area3D" parent="ExitTunnel/ExitPortal"]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="ExitTunnel/ExitPortal/ExitTrigger"]
+shape = SubResource("shape_exit_trigger")

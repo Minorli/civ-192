@@ -1,0 +1,51 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/protocol-wire",
+    "crates/physics-cns512",
+    "crates/epoch-engine",
+    "crates/heritage-vault",
+    "crates/net-ws",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/Minorli/civ-192"
+authors = ["civ-192 Contributors"]
+
+[workspace.dependencies]
+protocol-wire = { path = "crates/protocol-wire" }
+physics-cns512 = { path = "crates/physics-cns512" }
+epoch-engine = { path = "crates/epoch-engine" }
+heritage-vault = { path = "crates/heritage-vault" }
+
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+rmp-serde = "1.3"
+thiserror = "2.0"
+anyhow = "1.0"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+rand = "0.8"
+sha2 = "0.10"
+hex = "0.4"
+chrono = { version = "0.4", features = ["serde"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+tokio = { version = "1.42", features = ["full"] }
+axum = { version = "0.7", features = ["ws", "macros"] }
+tower-http = { version = "0.6", features = ["cors", "fs", "trace"] }
+futures-util = "0.3"
+clap = { version = "4.5", features = ["derive", "env"] }
+astro-float = "0.9"
+rug = { version = "1.26", default-features = false, features = ["float", "std"] }
+tokio-tungstenite = "0.24"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+
+[profile.dev.package.astro-float]
+opt-level = 3
+
+[profile.dev.package.astro-float-num]
+opt-level = 3
+

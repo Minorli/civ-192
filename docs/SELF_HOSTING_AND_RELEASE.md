@@ -155,3 +155,92 @@ docker compose exec civ192-server civ192-server admin reset --hard --keep-relic
 | **`server`** | macOS Universal | `civ192-server-macos-universal.tar.gz` | Apple Silicon 与 Intel 通用本地测试服务端二进制文件 |
 | **`server`** | Windows `x86_64` | `civ192-server-windows-x86_64.zip` | Windows 桌面宿主机本地一键起服二进制压缩包 |
 | **`server` 容器镜像** | `linux/amd64`, `linux/arm64` | `ghcr.io/minorli/civ-192-server:<tag>` | 多架构 OCI 容器镜像（同时推送 `latest` 与版本标签），内置 `client-observatory` WebGPU 静态捆绑包，开箱适配 Docker Compose 与 Lucky 反向代理 |
+| **发行元数据清单** | 全平台通用 | `release-manifest.json` / `SHA256SUMS.txt` | CI 在发布阶段自动汇总全量资产大小、`protocol_version`、最低兼容客户端版本与 SHA-256 校验摘要，作为零限流静态 CDN 资产随 Release 同步发布 |
+
+---
+
+## 05 · 客户端双通道在线更新与 SHA-256 零信任校验
+
+为兼顾公网私服玩家、国内家庭宽带用户以及离线归档校验场景，《第 192 号文明》按终端形态区分更新模型：
+
+### 1. 网页观星端（`client-observatory`）：服务端内嵌零操作热更新
+
+`client-observatory`（WebGPU 观星终端与碑林档案馆）的构建产物直接内嵌编译于 `civ192-server` 单二进制文件与 OCI 容器镜像内。当管理员升级并重启服务端后，浏览器刷新 `https://<domain>:<port>/` 即可无感加载最新前端静态包与着色器管线，无需执行任何客户端安装或版本检测动作。
+
+### 2. 原生桌面端（`client-native`）：游戏服优先、GitHub 回退（Server-First -> GitHub-Fallback）更新路由
+
+已安装的 Windows（`x86_64`）与 macOS（Universal）Godot 4 原生客户端采用**两级更新下载路由策略**。客户端每次成功连接游戏服时，会将目标地址持久化至本地 `user://client_prefs.cfg`（`[network] last_connected_server_url`），后续启动调用 `check_for_updates("")` 时自动读取该记录：
+
+```text
++------------------------------------------------------------------------+
+| civ192-client (Windows x86_64 / macOS Universal)                       |
+| 启动时读取 user://client_prefs.cfg 中的 last_connected_server_url       |
++------------------------------------------------------------------------+
+         |                                           |
+         | 第一优先: 已连接过游戏服且托管本地包         | 第二回退: 首次安装未连服 / 服主未放包 /
+         | (经 Lucky HTTPS 单端口直下，零 GitHub 依赖) | 游戏服不可达或 /updates/ 返回 404
+         v                                           v
++---------------------------------+   +----------------------------------+
+| GET /api/version (via Lucky TLS)|   | releases/latest/download/        |
+|  - protocol_version             |   |   release-manifest.json          |
+|  - min_compatible_client_version|   |  (404 时回退至 GitHub REST API)   |
+|  - local_updates_hosted: true   |   +----------------------------------+
+|  - release_manifest_url:        |                  |
+|      "/updates/release-manifest |                  | 下载 GitHub Release
+|       .json" (相对路径自动拼接)  |                  | .zip / .dmg (可选镜像前缀)
++---------------------------------+                  |
+         |                                           |
+         | GET /updates/release-manifest.json        |
+         | & GET /updates/<archive>                  |
+         +---------------------+---------------------+
+                               v
+          +----------------------------------------+
+          | 本地分块 SHA-256 零信任校验             |
+          | HashingContext 对照 manifest /         |
+          | SHA256SUMS.txt 逐块比对完整摘要         |
+          +----------------------------------------+
+                    |                    |
+                  一致                  不一致
+                    v                    v
+        进入暂存目录并提示应用更新    立即丢弃下载包并阻断替换
+```
+
+| 路由层级 | 触发条件与请求端点 | 核心职责与工程优势 |
+| :--- | :--- | :--- |
+| **一级路由（游戏服直下 · Server-First）** | **已连接过游戏服**，且服主将发行包放入 `./data/updates/`（容器内 `CIV192_UPDATES_DIR=/var/lib/civ192/updates`）；客户端先请求 `GET https://<server>/api/version`，确认 `local_updates_hosted == true`（或返回相对路径 `/updates/release-manifest.json`）后，直接对游戏服 origin 解析相对地址并拉取 `GET /updates/release-manifest.json` 与 `GET /updates/<archive>` | 经 Lucky 单端口 HTTPS 反代满速直下，**完全不依赖 GitHub 连通性**；同时校验 `protocol_version` 与 `min_compatible_client_version`，在建立 `/ws` 二进制长连接前拦截跨协议版本误连 |
+| **二级路由（GitHub CDN 回退 · GitHub-Fallback）** | **首次安装尚未连服**（`user://client_prefs.cfg` 无记录）、目标游戏服不可达，或轻量化私服未放置本地 `./data/updates/` 包（`local_updates_hosted == false` 或 `/updates/...` 返回 `404` / 异常）；自动切换至 `https://github.com/Minorli/civ-192/releases/latest/download/release-manifest.json` | 走 GitHub Releases 永久静态重定向地址，彻底规避 `api.github.com` 对未认证公网 IP 的 **60 次/小时** 速率限制；仅当静态清单返回 `404` 时，才降级回退至 GitHub REST API 查询最新版本 |
+
+### 3. 本地分块 SHA-256 零信任校验
+
+无论下载包来自游戏服本地 `/updates/` 目录、官方 GitHub Releases CDN，还是服务端通过 `CIV192_UPDATE_MIRROR_PREFIX` 指定的对象存储/加速镜像前缀，原生客户端均执行完全一致的**零信任校验**：
+
+1. **流式分块摘要计算**：下载完成后，客户端调用 Godot 原生 `HashingContext`（`HASH_SHA256`）对本地压缩包 / `.dmg` 执行固定块大小（64 KB chunked）流式读取与 SHA-256 哈希计算，避免整包载入内存造成峰值占用。
+2. **双源摘要强核对**：计算得到的十六进制摘要必须与 `release-manifest.json` 中对应平台条目（`assets.<platform>.sha256`）或同批次 `SHA256SUMS.txt` 完全一致（大小写归一化后逐字符比对）。
+3. **失败即丢弃（Fail-Closed）**：若摘要不匹配、文件被截断或清单解析失败，客户端立即删除临时下载文件，拒绝进入暂存与覆盖流程，并向用户输出明确的完整性校验告警。
+
+### 4. `release-manifest.json` 字段契约
+
+CI 在每次标签发布时自动生成的静态清单结构如下；当服主将该清单与安装包一并放入 `./data/updates/` 时，可将 `assets.<platform>.url` 写为相对路径（如 `"/updates/civ192-client-windows-x86_64.zip"`），客户端会自动基于清单所在游戏服的 HTTP/HTTPS origin 拼接完整下载地址：
+
+```json
+{
+  "tag": "v0.1.0",
+  "version": "0.1.0",
+  "protocol_version": 1,
+  "min_compatible_client_version": "0.1.0",
+  "published_at": "2026-12-31T00:00:00Z",
+  "repository": "https://github.com/Minorli/civ-192",
+  "assets": {
+    "windows-x86_64": {
+      "filename": "civ192-client-windows-x86_64.zip",
+      "url": "https://github.com/Minorli/civ-192/releases/download/v0.1.0/civ192-client-windows-x86_64.zip",
+      "sha256": "<64-char-hex>",
+      "size_bytes": 123456
+    }
+  }
+}
+```
+
+> **家宽服主上行带宽权衡**：
+> - **小规模熟人社群（数人至数十人）**：可将 `release-manifest.json` 与对应平台 `.zip` / `.dmg` 直接放入 `./data/updates/`（挂载为容器内 `CIV192_UPDATES_DIR=/var/lib/civ192/updates`），玩家经 Lucky HTTPS 单端口直下，彻底摆脱对 GitHub 连通性的依赖；
+> - **大规模百人以上公网服**：建议将 `./data/updates/` 留空（自动分流至 GitHub Releases CDN，零家宽上行开销），或在 `docker-compose.yml` 的 `environment` 中配置 `CIV192_UPDATE_MIRROR_PREFIX` 指向只读对象存储或受信任镜像前缀。由于客户端始终强制执行本地 SHA-256 校验，任何加速节点或中转服都无法篡改分发产物。
