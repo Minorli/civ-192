@@ -1,0 +1,44 @@
+# OS & Editor Artifacts
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
+
+# Environment & Local Secrets
+.env
+.env.*
+!.env.example
+
+# Rust (server & GDExtension)
+target/
+**/*.rs.bk
+Cargo.lock.bak
+
+# Godot 4.x (client-native)
+.godot/
+*.translation
+export_presets.cfg
+builds/
+*.pck
+*.dmg
+*.exe
+
+# Node / TypeScript (client-observatory)
+node_modules/
+dist/
+.vite/
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Local SQLite Databases & Server Runtime Data
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+data/
+chronicle-season-*.json

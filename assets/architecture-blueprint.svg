@@ -21,7 +21,7 @@
 
   <!-- Header -->
   <text x="36" y="38" class="sans" font-size="13.5" font-weight="600" fill="#E2E8F0" letter-spacing="0.4">SYSTEM ARCHITECTURE // 512-BIT 非对称混沌天道与并行文明演化引擎</text>
-  <text x="1164" y="38" text-anchor="end" class="mono" font-size="11" fill="#64748B">CNS-512 // IAS15 // CIV-192</text>
+  <text x="1164" y="38" text-anchor="end" class="mono" font-size="11" fill="#64748B">RUST C/S // GODOT 4 // CNS-512</text>
 
   <!-- ===================================================================== -->
   <!-- COLUMN 1: 01 · 服务端天道混沌核心                                       -->
@@ -91,7 +91,7 @@
 
   <rect x="836" y="160" width="308" height="36" rx="3" fill="#080B12" stroke="#1E293B" stroke-width="1"/>
   <circle cx="850" cy="178" r="2.5" fill="#B84A39"/>
-  <text x="862" y="182" class="sans" font-size="11" fill="#E2E8F0">全局原子递增文明序号 (#001 — #192)</text>
+  <text x="862" y="182" class="sans" font-size="11" fill="#E2E8F0">全局原子递增文明序号 (#000 — #192 · 0号白板创世)</text>
 
   <rect x="836" y="204" width="308" height="36" rx="3" fill="#080B12" stroke="#1E293B" stroke-width="1"/>
   <circle cx="850" cy="222" r="2.5" fill="#B84A39"/>
@@ -99,7 +99,7 @@
 
   <rect x="836" y="248" width="308" height="36" rx="3" fill="#080B12" stroke="#1E293B" stroke-width="1"/>
   <circle cx="850" cy="266" r="2.5" fill="#C99A5B"/>
-  <text x="862" y="270" class="sans" font-size="11" fill="#94A3B8">末日抢刻深层地壳碑林 · 终局质子折叠与星海远征</text>
+  <text x="862" y="270" class="sans" font-size="11" fill="#94A3B8">三层共享遗产库 (地壳碑林 / 深地干仓 / 遗传记忆)</text>
 
   <!-- ===================================================================== -->
   <!-- BOTTOM FEEDBACK BUS                                                   -->

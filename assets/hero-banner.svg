@@ -203,7 +203,7 @@
 
   <!-- Corner Technical Metadata -->
   <g font-family="'JetBrains Mono', 'SF Mono', 'Fira Code', 'Menlo', 'Consolas', monospace" font-size="10" letter-spacing="1.5" fill="#475569">
-    <text x="36" y="394" text-anchor="start">EPOCH // 001—192</text>
+    <text x="36" y="394" text-anchor="start">EPOCH // 000—192</text>
     <text x="1164" y="394" text-anchor="end">LYAPUNOV&#160;&#160;λ &gt; 0&#160;&#160;//&#160;&#160;UNSOLVABLE</text>
   </g>
 </svg>
