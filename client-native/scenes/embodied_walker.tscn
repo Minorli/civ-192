@@ -1,0 +1,81 @@
+[gd_scene load_steps=10 format=3]
+
+[ext_resource type="Script" path="res://scripts/embodied_walker.gd" id="1_walker_script"]
+
+[sub_resource type="CapsuleShape3D" id="shape_capsule"]
+radius = 0.42
+height = 1.8
+
+[sub_resource type="StandardMaterial3D" id="mat_robe"]
+albedo_color = Color(0.36, 0.3, 0.24, 1)
+roughness = 0.92
+
+[sub_resource type="StandardMaterial3D" id="mat_mantle"]
+albedo_color = Color(0.21, 0.18, 0.14, 1)
+roughness = 0.95
+
+[sub_resource type="StandardMaterial3D" id="mat_leather_roll"]
+albedo_color = Color(0.56, 0.44, 0.31, 1)
+roughness = 0.86
+
+[sub_resource type="CapsuleMesh" id="mesh_robe"]
+material = SubResource("mat_robe")
+radius = 0.34
+height = 1.48
+
+[sub_resource type="CylinderMesh" id="mesh_mantle"]
+material = SubResource("mat_mantle")
+top_radius = 0.24
+bottom_radius = 0.44
+height = 0.56
+radial_segments = 16
+
+[sub_resource type="SphereMesh" id="mesh_head"]
+material = SubResource("mat_mantle")
+radius = 0.2
+height = 0.4
+radial_segments = 16
+rings = 10
+
+[sub_resource type="CylinderMesh" id="mesh_scroll"]
+material = SubResource("mat_leather_roll")
+top_radius = 0.16
+bottom_radius = 0.16
+height = 1.28
+radial_segments = 16
+
+[node name="EmbodiedWalker" type="CharacterBody3D"]
+script = ExtResource("1_walker_script")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.9, 0)
+shape = SubResource("shape_capsule")
+
+[node name="AvatarVisual" type="Node3D" parent="."]
+visible = false
+
+[node name="RobeBody" type="MeshInstance3D" parent="AvatarVisual"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.86, 0)
+mesh = SubResource("mesh_robe")
+
+[node name="RobeMantle" type="MeshInstance3D" parent="AvatarVisual"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.24, 0)
+mesh = SubResource("mesh_mantle")
+
+[node name="HeadMesh" type="MeshInstance3D" parent="AvatarVisual"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.66, 0)
+mesh = SubResource("mesh_head")
+
+[node name="CarriedScrollMesh" type="MeshInstance3D" parent="AvatarVisual"]
+visible = false
+transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, 0, 1.18, 0.36)
+mesh = SubResource("mesh_scroll")
+
+[node name="HeadPivot" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.65, 0)
+
+[node name="Camera3D" type="Camera3D" parent="HeadPivot"]
+current = true
+fov = 72.0
+near = 0.08
+far = 2200.0

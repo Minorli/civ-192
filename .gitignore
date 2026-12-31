@@ -19,6 +19,7 @@ Cargo.lock.bak
 
 # Godot 4.x (client-native)
 .godot/
+client-native/bin/
 *.translation
 export_presets.cfg
 builds/

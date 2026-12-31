@@ -30,8 +30,9 @@ enum SnowPhase {
 
 const HEARTBEAT_INTERVAL_SEC: float = 15.0
 const DEFAULT_GRAVITY_MS2: float = 9.8
+const DEFAULT_LAN_WS_URL: String = "ws://172.16.0.128:9192/ws"
 
-@export var server_ws_url: String = "ws://127.0.0.1:9192/ws"
+@export var server_ws_url: String = "ws://172.16.0.128:9192/ws"
 @export var player_handle: String = "Hairen"
 @export var settlement_id: String = "east-basin"
 @export var auto_connect: bool = false
@@ -70,6 +71,10 @@ var _preview_time: float = 0.0
 var _strobe_accum: float = 0.0
 var _current_time_compression: float = 1.0
 var _current_snapshot: Dictionary = {}
+var _last_connection_state: String = "OFFLINE_SANDBOX"
+var _last_rtt_ms: float = -1.0
+var _last_civ_label: String = "Civ #192"
+var _last_error_text: String = ""
 
 # Pre-allocated uniform arrays to avoid per-frame allocations.
 var _u_star_dirs: PackedVector3Array = PackedVector3Array([Vector3.UP, Vector3.UP, Vector3.UP])
@@ -83,7 +88,8 @@ var _u_star_ecl: PackedInt32Array = PackedInt32Array([0, 0, 0])
 func _ready() -> void:
 	_resolve_scene_refs()
 	_init_network_backend()
-	if offline_preview_mode and _native_bridge == null and not auto_connect:
+	if offline_preview_mode and not auto_connect:
+		_last_connection_state = "OFFLINE_SANDBOX"
 		_apply_snapshot(_build_preview_snapshot(0.0))
 
 
@@ -133,18 +139,261 @@ func _init_network_backend() -> void:
 		connect_websocket_fallback(server_ws_url)
 
 
+## Normalizes raw user server input (bare IP/host, http(s)://, or ws(s)://) into a valid /ws URL.
+static func normalize_ws_url(raw_input: String) -> String:
+	var s := raw_input.strip_edges()
+	if s.is_empty():
+		return DEFAULT_LAN_WS_URL
+
+	var lower := s.to_lower()
+	var scheme := "ws"
+	var rest := s
+	var had_scheme := false
+	var was_http := false
+
+	if lower.begins_with("http://"):
+		scheme = "ws"
+		rest = s.substr(7)
+		had_scheme = true
+		was_http = true
+	elif lower.begins_with("https://"):
+		scheme = "wss"
+		rest = s.substr(8)
+		had_scheme = true
+		was_http = true
+	elif lower.begins_with("ws://"):
+		scheme = "ws"
+		rest = s.substr(5)
+		had_scheme = true
+	elif lower.begins_with("wss://"):
+		scheme = "wss"
+		rest = s.substr(6)
+		had_scheme = true
+
+	var cut := rest.length()
+	for sep in ["/", "?", "#"]:
+		var idx := rest.find(sep)
+		if idx != -1 and idx < cut:
+			cut = idx
+
+	var authority := rest.substr(0, cut).strip_edges()
+	var suffix := rest.substr(cut)
+	if authority.is_empty():
+		return DEFAULT_LAN_WS_URL
+
+	if not had_scheme:
+		var has_port := false
+		if authority.begins_with("["):
+			var close_bracket := authority.find("]")
+			has_port = close_bracket != -1 and authority.find(":", close_bracket + 1) != -1
+		else:
+			has_port = authority.find(":") != -1
+		if not has_port:
+			authority += ":9192"
+
+	var query_part := ""
+	var path_part := suffix
+	var q_idx := suffix.find("?")
+	if q_idx != -1:
+		path_part = suffix.substr(0, q_idx)
+		query_part = suffix.substr(q_idx)
+	else:
+		var h_idx := suffix.find("#")
+		if h_idx != -1:
+			path_part = suffix.substr(0, h_idx)
+
+	if was_http or path_part.is_empty() or path_part == "/":
+		path_part = "/ws"
+
+	return "%s://%s%s%s" % [scheme, authority, path_part, query_part]
+
+
+## Connects (or reconnects) with explicit server URL, player handle, and continental settlement.
+func connect_with_identity(raw_url: String, handle: String, target_settlement: String) -> bool:
+	server_ws_url = normalize_ws_url(raw_url)
+	var clean_handle := handle.strip_edges()
+	if not clean_handle.is_empty():
+		player_handle = clean_handle
+	var clean_settlement := target_settlement.strip_edges()
+	if not clean_settlement.is_empty():
+		settlement_id = clean_settlement
+	offline_preview_mode = false
+	_last_connection_state = "CONNECTING"
+	_last_error_text = ""
+	return connect_to_universe(server_ws_url)
+
+
+## Disconnects live transport and enters local offline sky/physics sandbox mode.
+func enter_offline_sandbox() -> void:
+	if _native_bridge != null and _native_bridge.has_method("disconnect_universe"):
+		_native_bridge.call("disconnect_universe")
+	if _ws_fallback != null:
+		_ws_fallback.close()
+		_ws_fallback = null
+	_ws_connected = false
+	_ws_active_url = ""
+	offline_preview_mode = true
+	_last_connection_state = "OFFLINE_SANDBOX"
+	_last_rtt_ms = -1.0
+	_last_error_text = ""
+	_apply_snapshot(_build_preview_snapshot(_preview_time))
+
+
+func is_live_connected() -> bool:
+	if offline_preview_mode:
+		return false
+	if _native_bridge != null and _native_bridge.has_method("is_connected_to_universe"):
+		return bool(_native_bridge.call("is_connected_to_universe"))
+	return _ws_connected
+
+
+func get_connection_state() -> String:
+	if offline_preview_mode:
+		return "OFFLINE_SANDBOX"
+	if _native_bridge != null:
+		return _last_connection_state
+	if _ws_fallback != null:
+		match _ws_fallback.get_ready_state():
+			WebSocketPeer.STATE_CONNECTING:
+				return "CONNECTING"
+			WebSocketPeer.STATE_OPEN:
+				return "CONNECTED"
+			WebSocketPeer.STATE_CLOSING:
+				return "CLOSING"
+			_:
+				return "DISCONNECTED"
+	return _last_connection_state
+
+
+func get_rtt_ms() -> float:
+	if offline_preview_mode:
+		return -1.0
+	if _native_bridge != null and _native_bridge.has_method("latest_rtt_ms"):
+		_last_rtt_ms = float(_native_bridge.call("latest_rtt_ms"))
+		return _last_rtt_ms
+	return _last_rtt_ms
+
+
+func get_civ_label() -> String:
+	if not offline_preview_mode and _native_bridge != null and _native_bridge.has_method("current_civ_label"):
+		var raw_label := str(_native_bridge.call("current_civ_label")).strip_edges()
+		if not raw_label.is_empty():
+			_last_civ_label = raw_label
+			return _last_civ_label
+	if _current_snapshot.has("civ_label"):
+		var snap_label := str(_current_snapshot["civ_label"]).strip_edges()
+		if not snap_label.is_empty():
+			return snap_label
+	if _current_snapshot.has("civ_number"):
+		return "Civ #%03d" % int(_current_snapshot["civ_number"])
+	return _last_civ_label
+
+
+func get_current_snapshot() -> Dictionary:
+	return _current_snapshot
+
+
+func get_last_error() -> String:
+	if _native_bridge != null and _native_bridge.has_method("last_error"):
+		return str(_native_bridge.call("last_error"))
+	return _last_error_text
+
+
+func send_dehydrate(ratio: float = 0.85) -> int:
+	var clamped_ratio := clampf(ratio, 0.0, 1.0)
+	if _dry_vault_node != null and _dry_vault_node.has_method("trigger_dehydrate"):
+		_dry_vault_node.call("trigger_dehydrate", clamped_ratio)
+	if not offline_preview_mode and _native_bridge != null and _native_bridge.has_method("cmd_dehydrate"):
+		return int(_native_bridge.call("cmd_dehydrate", settlement_id, clamped_ratio))
+	return -1
+
+
+func send_rehydrate() -> int:
+	if _dry_vault_node != null and _dry_vault_node.has_method("trigger_rehydrate"):
+		_dry_vault_node.call("trigger_rehydrate")
+	if not offline_preview_mode and _native_bridge != null and _native_bridge.has_method("cmd_rehydrate"):
+		return int(_native_bridge.call("cmd_rehydrate", settlement_id))
+	return -1
+
+
+func send_engrave_monolith(
+	stratum_tier: int,
+	title: String,
+	payload: String,
+	lat: float = 34.2,
+	lon: float = 108.9
+) -> int:
+	if not offline_preview_mode and _native_bridge != null and _native_bridge.has_method("cmd_engrave_monolith"):
+		return int(_native_bridge.call("cmd_engrave_monolith", settlement_id, stratum_tier, title, payload, lat, lon))
+	return -1
+
+
+func send_qin1_adder_test(a: int = 1, b: int = 1) -> int:
+	if not offline_preview_mode and _native_bridge != null and _native_bridge.has_method("cmd_commit_qin1_adder_test"):
+		return int(_native_bridge.call("cmd_commit_qin1_adder_test", settlement_id, a, b))
+	return -1
+
+
+func send_micro_perturbation(kind_code: String = "IRRIGATION_ALBEDO_SHIFT", tier: int = 2) -> int:
+	if not offline_preview_mode and _native_bridge != null and _native_bridge.has_method("cmd_micro_perturbation"):
+		return int(_native_bridge.call("cmd_micro_perturbation", settlement_id, kind_code, tier))
+	return -1
+
+
+func poll_bridge_notifications() -> Dictionary:
+	var command_acks: Array = []
+	var epoch_events: Array = []
+	var wakeup_chronicle: String = ""
+	var settlements: Array = []
+	var err_text: String = _last_error_text
+
+	if not offline_preview_mode and _native_bridge != null:
+		if _native_bridge.has_method("drain_command_acks"):
+			var raw_acks: Variant = _native_bridge.call("drain_command_acks")
+			if raw_acks is Array:
+				command_acks = raw_acks as Array
+		if _native_bridge.has_method("drain_epoch_events"):
+			var raw_events: Variant = _native_bridge.call("drain_epoch_events")
+			if raw_events is Array:
+				epoch_events = raw_events as Array
+		if _native_bridge.has_method("take_wakeup_chronicle"):
+			wakeup_chronicle = str(_native_bridge.call("take_wakeup_chronicle"))
+		if _native_bridge.has_method("get_settlements"):
+			var raw_settlements: Variant = _native_bridge.call("get_settlements")
+			if raw_settlements is Array:
+				settlements = raw_settlements as Array
+		if _native_bridge.has_method("last_error"):
+			err_text = str(_native_bridge.call("last_error"))
+
+	return {
+		"command_acks": command_acks,
+		"epoch_events": epoch_events,
+		"wakeup_chronicle": wakeup_chronicle,
+		"settlements": settlements,
+		"last_error": err_text,
+	}
+
+
 ## Public helper to connect (or reconnect) using Civ192NetBridge or pure-GDScript WebSocketPeer fallback.
 func connect_to_universe(ws_url: String = "") -> bool:
 	if not ws_url.is_empty():
-		server_ws_url = ws_url
+		server_ws_url = normalize_ws_url(ws_url)
+	else:
+		server_ws_url = normalize_ws_url(server_ws_url)
+	offline_preview_mode = false
 
 	if _native_bridge != null:
+		if _ws_fallback != null:
+			_ws_fallback.close()
+			_ws_fallback = null
+			_ws_connected = false
 		var connected := false
 		if _native_bridge.has_method("connect_universe"):
 			connected = bool(_native_bridge.call("connect_universe", server_ws_url, player_handle, settlement_id))
 		elif _native_bridge.has_method("connect_to_server"):
 			_native_bridge.call("connect_to_server", server_ws_url)
 			connected = true
+		_last_connection_state = "CONNECTING" if connected else "ERROR"
 		if connected:
 			ClientUpdater.remember_server_url(server_ws_url)
 		return connected
@@ -154,8 +403,10 @@ func connect_to_universe(ws_url: String = "") -> bool:
 		_ws_connected = false
 	var err := connect_websocket_fallback(server_ws_url)
 	if err == OK:
+		_last_connection_state = "CONNECTING"
 		ClientUpdater.remember_server_url(server_ws_url)
 		return true
+	_last_connection_state = "ERROR"
 	return false
 
 
@@ -173,13 +424,13 @@ func connect_websocket_fallback(url: String) -> Error:
 func _process(delta: float) -> void:
 	_strobe_accum += delta
 
-	if _native_bridge != null:
+	if offline_preview_mode:
+		_preview_time += delta
+		_apply_snapshot(_build_preview_snapshot(_preview_time))
+	elif _native_bridge != null:
 		_poll_native_bridge(delta)
 	elif _ws_fallback != null:
 		_poll_websocket_fallback(delta)
-	elif offline_preview_mode:
-		_preview_time += delta
-		_apply_snapshot(_build_preview_snapshot(_preview_time))
 
 	# Drive subtle sky shader time-acceleration strobe for hourglass cadence.
 	if _sky_mat != null:
@@ -193,6 +444,14 @@ func _poll_native_bridge(delta: float) -> void:
 		var raw_interp: Variant = _native_bridge.call("poll_interpolated_sky", delta)
 		if raw_interp is Dictionary:
 			var dict := raw_interp as Dictionary
+			if dict.has("connection_state"):
+				_last_connection_state = str(dict["connection_state"])
+			if dict.has("rtt_ms"):
+				_last_rtt_ms = float(dict["rtt_ms"])
+			if dict.has("civ_label"):
+				var cl := str(dict["civ_label"]).strip_edges()
+				if not cl.is_empty():
+					_last_civ_label = cl
 			if not dict.is_empty() and bool(dict.get("has_data", true)):
 				_apply_snapshot(dict)
 		return
@@ -496,6 +755,9 @@ func _build_preview_snapshot(t: float) -> Dictionary:
 	return {
 		"epoch_id": 192,
 		"civ_number": 192,
+		"civ_label": "Civ #192",
+		"era": "STABLE_ERA",
+		"active_catastrophe": "NONE",
 		"server_tick": int(t * 10.0),
 		"sim_time_years": 2048.0 + t * 0.01,
 		"settlement_id": settlement_id,

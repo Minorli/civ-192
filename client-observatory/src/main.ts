@@ -23,6 +23,7 @@ import {
 } from './chronicle/formatters.ts';
 import {
   type ClientRole,
+  type CommandPayload,
   type EpochEventNotice,
   type GameProgressionLevel,
   type ServerFrame,
@@ -33,6 +34,7 @@ import {
   buildQin1HalfAdderPreset,
 } from './net/protocol.ts';
 import { type ConnectionState, ObservatoryWsClient } from './net/wsClient.ts';
+import { Qin1Workbench } from './qin1/workbench.ts';
 import './styles.css';
 import { CelestialSkyRenderer, type RendererStatus } from './webgpu/skyRenderer.ts';
 
@@ -44,6 +46,7 @@ interface AckLogLine {
 
 interface AppState {
   role: ClientRole;
+  serverAssignedRole: ClientRole;
   connState: ConnectionState;
   connDetail: string;
   rttMs: number | null;
@@ -72,6 +75,7 @@ const DEFAULT_SETTLEMENTS = ['east-basin', 'west-rift', 'polar-abyss'];
 
 const state: AppState = {
   role: 'OBSERVATORY_WATCHER',
+  serverAssignedRole: 'OBSERVATORY_WATCHER',
   connState: 'CONNECTING',
   connDetail: 'Initializing link',
   rttMs: null,
@@ -348,6 +352,8 @@ function mountShell(root: HTMLElement): void {
           </div>
         </article>
       </section>
+
+      <section class="panel" id="qin1-workbench-panel"></section>
 
       <footer class="footer-note">
         <span>PROJECT CIV-192 // SINGLE-PORT MULTIPLEXED HTTP + BINARY MSGPACK WEBSOCKET (/ws) // 15s HEARTBEAT</span>
@@ -677,6 +683,19 @@ async function refreshHttpArchives(reason: string): Promise<void> {
   }
 }
 
+let workbenchRef: Qin1Workbench | null = null;
+let pendingElevatedCircuit: Extract<CommandPayload, { cmd: 'COMMIT_CIRCUIT' }> | null = null;
+let pendingElevationTimer: number | null = null;
+let wsRef: ObservatoryWsClient | null = null;
+
+function clearPendingElevation(): void {
+  pendingElevatedCircuit = null;
+  if (pendingElevationTimer !== null) {
+    window.clearTimeout(pendingElevationTimer);
+    pendingElevationTimer = null;
+  }
+}
+
 function handleServerFrame(frame: ServerFrame): void {
   switch (frame.type) {
     case 'SERVER_WELCOME':
@@ -684,10 +703,31 @@ function handleServerFrame(frame: ServerFrame): void {
       state.epochId = frame.epoch_id;
       state.civLabel = frame.current_civ_label;
       state.progressionLevel = frame.progression_level;
+      state.serverAssignedRole = frame.assigned_role;
       state.sky.giant_moon_present = frame.giant_moon_present;
       pushAck(true, `WELCOME ${frame.current_civ_label} (${frame.assigned_role})`);
       if (frame.wakeup_chronicle_log) {
         pushAck(true, `WAKEUP: ${frame.wakeup_chronicle_log}`);
+      }
+      if (
+        pendingElevatedCircuit !== null &&
+        frame.assigned_role === 'SETTLEMENT_OPERATOR' &&
+        wsRef !== null
+      ) {
+        const queued = pendingElevatedCircuit;
+        clearPendingElevation();
+        const seq = wsRef.sendCommand(queued);
+        if (seq !== null) {
+          pushAck(
+            true,
+            `TX #${seq} COMMIT_CIRCUIT ${queued.formation_id} (auto-elevated to SETTLEMENT_OPERATOR)`,
+          );
+          workbenchRef?.notifyAutoDispatched(seq);
+        } else {
+          workbenchRef?.notifyDispatchAborted(
+            'WebSocket disconnected before elevated COMMIT_CIRCUIT could be sent.',
+          );
+        }
       }
       renderTopBar();
       renderDomeHud();
@@ -728,6 +768,13 @@ function handleServerFrame(frame: ServerFrame): void {
       } else {
         pushAck(frame.accepted, base);
       }
+      workbenchRef?.handleServerAck({
+        clientSeq: frame.client_seq,
+        accepted: frame.accepted,
+        code: frame.code,
+        message: frame.message,
+        circuitEval: frame.circuit_eval,
+      });
       break;
     }
 
@@ -757,6 +804,10 @@ async function bootstrap(): Promise<void> {
       onStateChange: (connState, attempt, detail) => {
         state.connState = connState;
         state.connDetail = attempt > 0 ? `${detail} (attempt ${attempt})` : detail;
+        if (connState !== 'CONNECTED' && pendingElevatedCircuit !== null) {
+          clearPendingElevation();
+          workbenchRef?.notifyDispatchAborted(`Link ${connState} while elevating role.`);
+        }
         renderTopBar();
       },
       onFrame: handleServerFrame,
@@ -770,6 +821,55 @@ async function bootstrap(): Promise<void> {
       },
     },
   );
+  wsRef = ws;
+
+  // Mount interactive Qin-1 human-formation circuit workbench
+  const workbench = new Qin1Workbench(el('qin1-workbench-panel'), {
+    getSettlementId: () => state.selectedSettlement,
+    dispatchCircuit: (payload) => {
+      if (state.connState !== 'CONNECTED') {
+        pushAck(false, 'Link offline; cannot transmit COMMIT_CIRCUIT');
+        return {
+          status: 'OFFLINE',
+          reason: `WebSocket is ${state.connState}. Reconnect to /ws to execute on the server.`,
+        };
+      }
+      if (state.serverAssignedRole === 'SETTLEMENT_OPERATOR') {
+        const seq = ws.sendCommand(payload);
+        if (seq !== null) {
+          pushAck(
+            true,
+            `TX #${seq} COMMIT_CIRCUIT ${payload.formation_id} (${payload.gates.length} gates, cycles=${payload.eval_cycles})`,
+          );
+          return { status: 'SENT', seq };
+        }
+        return {
+          status: 'OFFLINE',
+          reason: 'WebSocket socket closed before transmission.',
+        };
+      }
+      // Auto-elevate from OBSERVATORY_WATCHER to SETTLEMENT_OPERATOR via mid-session CLIENT_HELLO
+      clearPendingElevation();
+      pendingElevatedCircuit = payload;
+      pendingElevationTimer = window.setTimeout(() => {
+        if (pendingElevatedCircuit !== null) {
+          clearPendingElevation();
+          workbenchRef?.notifyDispatchAborted(
+            'Timed out waiting for SERVER_WELCOME confirming SETTLEMENT_OPERATOR elevation.',
+          );
+        }
+      }, 5_000);
+      state.role = 'SETTLEMENT_OPERATOR';
+      ws.updateOptions({ role: 'SETTLEMENT_OPERATOR' }, false);
+      pushAck(
+        true,
+        `Auto-elevating role to SETTLEMENT_OPERATOR to dispatch ${payload.formation_id}...`,
+      );
+      renderTopBar();
+      return { status: 'ELEVATING' };
+    },
+  });
+  workbenchRef = workbench;
 
   // Wire role controls
   const setRole = (nextRole: ClientRole): void => {
@@ -940,6 +1040,7 @@ async function bootstrap(): Promise<void> {
       }
     }
     renderer.render(state.sky, timeSec);
+    workbench.renderFrame(timeSec);
     window.requestAnimationFrame(frameLoop);
   };
   window.requestAnimationFrame(frameLoop);

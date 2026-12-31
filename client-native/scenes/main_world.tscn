@@ -1,4 +1,4 @@
-[gd_scene load_steps=20 format=3]
+[gd_scene load_steps=23 format=3]
 
 [ext_resource type="Script" path="res://scripts/sky_rig_controller.gd" id="1_sky_rig"]
 [ext_resource type="Shader" path="res://shaders/trisolaran_sky_polarization.gdshader" id="2_sky_shader"]
@@ -10,6 +10,8 @@
 [ext_resource type="PackedScene" path="res://scenes/dry_vault_and_dehydration.tscn" id="8_dry_vault"]
 [ext_resource type="PackedScene" path="res://scenes/monuments_and_exodus.tscn" id="9_monuments"]
 [ext_resource type="Script" path="res://scripts/client_updater.gd" id="10_client_updater"]
+[ext_resource type="PackedScene" path="res://scenes/embodied_walker.tscn" id="11_walker_scene"]
+[ext_resource type="Script" path="res://scripts/hud_console.gd" id="12_hud_console"]
 
 [sub_resource type="ShaderMaterial" id="sky_mat"]
 shader = ExtResource("2_sky_shader")
@@ -71,6 +73,9 @@ size = Vector2(0.18, 0.18)
 [sub_resource type="ShaderMaterial" id="qin1_mat"]
 shader = ExtResource("4_qin1_shader")
 
+[sub_resource type="BoxShape3D" id="gobi_floor_shape"]
+size = Vector3(800, 1, 800)
+
 [node name="MainWorld" type="Node3D"]
 script = ExtResource("1_sky_rig")
 world_environment_path = NodePath("WorldEnvironment")
@@ -108,6 +113,12 @@ shadow_enabled = true
 material_override = SubResource("terrain_mat")
 mesh = SubResource("terrain_mesh")
 
+[node name="GobiGroundCollider" type="StaticBody3D" parent="GobiTerrain"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="GobiTerrain/GobiGroundCollider"]
+shape = SubResource("gobi_floor_shape")
+
 [node name="AtmosphericSnowParticles" type="GPUParticles3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 46, 0)
 emitting = false
@@ -138,8 +149,25 @@ material_override = SubResource("qin1_mat")
 
 [node name="ObserverCamera" type="Camera3D" parent="."]
 transform = Transform3D(0.980067, -0.025812, 0.196985, 0, 0.991529, 0.129888, -0.198669, -0.127299, 0.971765, 16, 14, 58)
+current = false
 fov = 62.0
 far = 1800.0
 
+[node name="EmbodiedWalker" parent="." instance=ExtResource("11_walker_scene")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6, 0.2, 26)
+sky_rig_path = NodePath("..")
+pyramid_path = NodePath("../ZhaogePyramid")
+mozi_path = NodePath("../MoziUniverseMachine")
+dry_vault_path = NodePath("../DryVaultAndDehydration")
+monuments_path = NodePath("../MonumentsAndExodus")
+
 [node name="ClientUpdater" type="Node" parent="."]
 script = ExtResource("10_client_updater")
+
+[node name="HudConsole" type="CanvasLayer" parent="."]
+script = ExtResource("12_hud_console")
+sky_rig_path = NodePath("..")
+client_updater_path = NodePath("../ClientUpdater")
+walker_path = NodePath("../EmbodiedWalker")
+pyramid_path = NodePath("../ZhaogePyramid")
+monuments_path = NodePath("../MonumentsAndExodus")

@@ -4,6 +4,12 @@ on:
   push:
     tags:
       - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: "Release tag to package (e.g. v0.1.0; defaults to ref name)"
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -298,12 +304,47 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
           cargo build --manifest-path client-native/gdextension/Cargo.toml --release --target x86_64-pc-windows-msvc
-          New-Item -ItemType Directory -Force -Path client-native/bin/windows, staging, release-out | Out-Null
-          Copy-Item client-native/gdextension/target/x86_64-pc-windows-msvc/release/civ192_gdext.dll client-native/bin/windows/ -Force
+          New-Item -ItemType Directory -Force -Path client-native/bin/windows, client-native/.godot, staging/bin/windows, release-out | Out-Null
+          Copy-Item client-native/gdextension/target/x86_64-pc-windows-msvc/release/civ192_gdext.dll client-native/bin/windows/civ192_gdext.dll -Force
+          [System.IO.File]::WriteAllText((Join-Path $PWD "client-native/.godot/extension_list.cfg"), "res://civ192.gdextension`n", [System.Text.UTF8Encoding]::new($false))
           $godotBin = "Godot_v$($env:GODOT_VERSION)_win64_console.exe"
+          & $godotBin --headless --path client-native --import
+          if ($LASTEXITCODE -ne 0) { throw "Godot headless import failed with exit code $LASTEXITCODE" }
           & $godotBin --headless --path client-native --export-release "Windows Desktop" "$PWD\staging\civ192-client.exe"
-          Copy-Item client-native/bin/windows/civ192_gdext.dll staging/ -Force
+          if ($LASTEXITCODE -ne 0) { throw "Godot Windows export failed with exit code $LASTEXITCODE" }
+          if (-not (Test-Path "$PWD\staging\civ192-client.exe")) { throw "Missing expected export binary: staging\civ192-client.exe" }
+          if (-not (Test-Path "$PWD\staging\civ192-client.pck")) { throw "Missing expected export pack: staging\civ192-client.pck" }
+          Copy-Item client-native/bin/windows/civ192_gdext.dll staging/civ192_gdext.dll -Force
+          Copy-Item client-native/bin/windows/civ192_gdext.dll staging/bin/windows/civ192_gdext.dll -Force
+          $readme = @'
+          Civilization No. 192 (civ-192) — Windows x86_64 Client
+          ======================================================
+
+          Quick Launch
+          ------------
+          1. Extract this archive to a writable directory, keeping civ192-client.exe,
+             civ192-client.pck, civ192_gdext.dll, and bin\windows\civ192_gdext.dll together.
+          2. Run civ192-client.exe.
+
+          Server Connection
+          -----------------
+          At the connection prompt, enter your server address:
+            <server-lan-ip>:9192
+
+          Controls
+          --------
+          WASD             Move
+          Shift            Sprint
+          Space            Jump
+          V                Toggle 1st / 3rd person view
+          Z / Right-Click  Telescope zoom
+          E                Interact
+          Tab / Esc        Toggle console and cursor
+          1-6              Issue civilization decrees
+          '@
+          [System.IO.File]::WriteAllText((Join-Path $PWD "staging/README-WINDOWS.txt"), ($readme -replace "`r`n", "`n") + "`n", [System.Text.UTF8Encoding]::new($false))
           Compress-Archive -Path staging/* -DestinationPath "release-out/${{ matrix.archive }}" -Force
           $hash = (Get-FileHash -Algorithm SHA256 "release-out/${{ matrix.archive }}").Hash.ToLower()
           "$hash  ${{ matrix.archive }}" | Out-File -Encoding ascii "release-out/${{ matrix.archive }}.sha256"
@@ -384,12 +425,15 @@ jobs:
           set -euo pipefail
           cargo build --manifest-path client-native/gdextension/Cargo.toml --release --target aarch64-apple-darwin
           cargo build --manifest-path client-native/gdextension/Cargo.toml --release --target x86_64-apple-darwin
-          mkdir -p client-native/bin/macos staging release-out
+          mkdir -p client-native/bin/macos client-native/.godot staging release-out
           lipo -create \
             client-native/gdextension/target/aarch64-apple-darwin/release/libciv192_gdext.dylib \
             client-native/gdextension/target/x86_64-apple-darwin/release/libciv192_gdext.dylib \
             -output client-native/bin/macos/libciv192_gdext.dylib
+          printf 'res://civ192.gdextension\n' > client-native/.godot/extension_list.cfg
+          /tmp/godot/Godot.app/Contents/MacOS/Godot --headless --path client-native --import
           /tmp/godot/Godot.app/Contents/MacOS/Godot --headless --path client-native --export-release "macOS" "${PWD}/staging/civ192.app"
+          test -d "${PWD}/staging/civ192.app" || { echo "Missing expected export bundle: staging/civ192.app" >&2; exit 1; }
           hdiutil create -volname "civ-192" -srcfolder staging -ov -format UDZO "release-out/${{ matrix.archive }}"
           (cd release-out && shasum -a 256 "${{ matrix.archive }}" > "${{ matrix.archive }}.sha256")
 
@@ -473,6 +517,7 @@ jobs:
         env:
           MIN_COMPATIBLE_CLIENT_VERSION: "0.1.0"
           PROTOCOL_VERSION: "1"
+          RELEASE_TAG: ${{ inputs.tag_name || github.ref_name }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -482,7 +527,7 @@ jobs:
           from pathlib import Path
 
           dist_dir = Path("dist-assets")
-          tag = os.environ["GITHUB_REF_NAME"]
+          tag = os.environ.get("RELEASE_TAG") or os.environ["GITHUB_REF_NAME"]
           version = tag.lstrip("v")
           repo_slug = os.environ.get("GITHUB_REPOSITORY", "Minorli/civ-192")
           repository = f"https://github.com/{repo_slug}"
@@ -547,6 +592,7 @@ jobs:
       - name: Publish release with assets
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ inputs.tag_name || github.ref_name }}
           generate_release_notes: true
           files: |
             dist-assets/*

@@ -6,11 +6,11 @@ reloadable = true
 
 [libraries]
 
-linux.debug.x86_64 = "res://gdextension/target/debug/libciv192_gdext.so"
-linux.release.x86_64 = "res://gdextension/target/release/libciv192_gdext.so"
-linux.debug.arm64 = "res://gdextension/target/debug/libciv192_gdext.so"
-linux.release.arm64 = "res://gdextension/target/release/libciv192_gdext.so"
-windows.debug.x86_64 = "res://gdextension/target/debug/civ192_gdext.dll"
-windows.release.x86_64 = "res://gdextension/target/release/civ192_gdext.dll"
-macos.debug.universal = "res://gdextension/target/debug/libciv192_gdext.dylib"
-macos.release.universal = "res://gdextension/target/release/libciv192_gdext.dylib"
+linux.debug.x86_64 = "res://bin/linux/libciv192_gdext.so"
+linux.release.x86_64 = "res://bin/linux/libciv192_gdext.so"
+linux.debug.arm64 = "res://bin/linux/libciv192_gdext.so"
+linux.release.arm64 = "res://bin/linux/libciv192_gdext.so"
+windows.debug.x86_64 = "res://bin/windows/civ192_gdext.dll"
+windows.release.x86_64 = "res://bin/windows/civ192_gdext.dll"
+macos.debug.universal = "res://bin/macos/libciv192_gdext.dylib"
+macos.release.universal = "res://bin/macos/libciv192_gdext.dylib"
