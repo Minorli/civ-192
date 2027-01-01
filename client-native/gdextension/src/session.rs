@@ -317,6 +317,122 @@ pub fn build_qin1_full_adder_command(
     }
 }
 
+/// Builds a Qin-1 human-formation logic gate circuit for the requested gate mode.
+///
+/// Supported modes (case-insensitive):
+/// - `"AND"` (`1` `And` gate on inputs `0, 1`; `3` soldiers)
+/// - `"OR"` (`1` `Or` gate on inputs `0, 1`; `3` soldiers)
+/// - `"XOR"` (`1` `Xor` gate on inputs `0, 1`; `3` soldiers)
+/// - `"XNOR"` (`1` `Xnor` gate on inputs `0, 1`; `3` soldiers)
+/// - `"NOT"` (`1` `Not` gate on input `0`; `2` soldiers)
+/// - `"HALF_ADDER"` (`Xor` sum output + `And` carry output on inputs `0, 1`; `6` soldiers)
+/// - `"FULL_ADDER"` (default: delegates to the canonical 5-gate full-adder topology; `15` soldiers)
+pub fn build_qin1_gate_circuit_command(
+    client_seq: u64,
+    settlement_id: String,
+    formation_id: String,
+    gate_mode: &str,
+    a: u8,
+    b: u8,
+    carry_in: u8,
+) -> ClientFrame {
+    let normalized = gate_mode.trim().to_ascii_uppercase();
+    let now_ms = unix_timestamp_ms();
+    let (mode_slug, primary_inputs, gates) = match normalized.as_str() {
+        "AND" => (
+            "and",
+            vec![a & 1, b & 1],
+            vec![LogicGateSpec {
+                gate_id: 0,
+                kind: LogicGateKind::And,
+                inputs: vec![SignalRef::PrimaryInput(0), SignalRef::PrimaryInput(1)],
+                is_output: true,
+            }],
+        ),
+        "OR" => (
+            "or",
+            vec![a & 1, b & 1],
+            vec![LogicGateSpec {
+                gate_id: 0,
+                kind: LogicGateKind::Or,
+                inputs: vec![SignalRef::PrimaryInput(0), SignalRef::PrimaryInput(1)],
+                is_output: true,
+            }],
+        ),
+        "XOR" => (
+            "xor",
+            vec![a & 1, b & 1],
+            vec![LogicGateSpec {
+                gate_id: 0,
+                kind: LogicGateKind::Xor,
+                inputs: vec![SignalRef::PrimaryInput(0), SignalRef::PrimaryInput(1)],
+                is_output: true,
+            }],
+        ),
+        "XNOR" => (
+            "xnor",
+            vec![a & 1, b & 1],
+            vec![LogicGateSpec {
+                gate_id: 0,
+                kind: LogicGateKind::Xnor,
+                inputs: vec![SignalRef::PrimaryInput(0), SignalRef::PrimaryInput(1)],
+                is_output: true,
+            }],
+        ),
+        "NOT" => (
+            "not",
+            vec![a & 1],
+            vec![LogicGateSpec {
+                gate_id: 0,
+                kind: LogicGateKind::Not,
+                inputs: vec![SignalRef::PrimaryInput(0)],
+                is_output: true,
+            }],
+        ),
+        "HALF_ADDER" => (
+            "half-adder",
+            vec![a & 1, b & 1],
+            vec![
+                LogicGateSpec {
+                    gate_id: 0,
+                    kind: LogicGateKind::Xor,
+                    inputs: vec![SignalRef::PrimaryInput(0), SignalRef::PrimaryInput(1)],
+                    is_output: true,
+                },
+                LogicGateSpec {
+                    gate_id: 1,
+                    kind: LogicGateKind::And,
+                    inputs: vec![SignalRef::PrimaryInput(0), SignalRef::PrimaryInput(1)],
+                    is_output: true,
+                },
+            ],
+        ),
+        _ => {
+            return build_qin1_full_adder_command(
+                client_seq,
+                settlement_id,
+                formation_id,
+                a,
+                b,
+                carry_in,
+            );
+        }
+    };
+
+    ClientFrame::ClientCommand {
+        client_seq,
+        idempotency_key: next_idempotency_key(&format!("qin1-{mode_slug}"), client_seq, now_ms),
+        payload: CommandPayload::CommitCircuit {
+            settlement_id,
+            formation_id,
+            register_width: 1,
+            primary_inputs,
+            gates,
+            eval_cycles: 1,
+        },
+    }
+}
+
 /// Validates a WebSocket URL and ensures it uses `ws://` or `wss://`.
 pub fn validate_ws_url(ws_url: &str) -> Result<url::Url, String> {
     let parsed = url::Url::parse(ws_url).map_err(|e| format!("invalid WebSocket URL: {e}"))?;
@@ -856,6 +972,108 @@ mod tests {
             let bytes = encode_client_frame(&frame).expect("encode v0.2.0 command");
             let decoded = decode_client_frame(&bytes).expect("decode v0.2.0 command");
             assert_eq!(frame, decoded);
+        }
+    }
+
+    #[test]
+    fn qin1_gate_circuit_command_covers_all_modes_and_truth_tables() {
+        fn eval_circuit(primary_inputs: &[u8], gates: &[LogicGateSpec]) -> Vec<u8> {
+            let mut vals = vec![0u8; gates.len()];
+            let mut outputs = Vec::new();
+            for gate in gates {
+                let read = |s: SignalRef, vals: &[u8]| -> u8 {
+                    match s {
+                        SignalRef::PrimaryInput(i) => primary_inputs[i as usize] & 1,
+                        SignalRef::GateOutput(id) => vals[id as usize] & 1,
+                        SignalRef::ConstBit(v) => v & 1,
+                    }
+                };
+                let out = match gate.kind {
+                    LogicGateKind::Not => 1 - read(gate.inputs[0], &vals),
+                    LogicGateKind::And => {
+                        read(gate.inputs[0], &vals) & read(gate.inputs[1], &vals)
+                    }
+                    LogicGateKind::Or => {
+                        read(gate.inputs[0], &vals) | read(gate.inputs[1], &vals)
+                    }
+                    LogicGateKind::Xor => {
+                        read(gate.inputs[0], &vals) ^ read(gate.inputs[1], &vals)
+                    }
+                    LogicGateKind::Xnor => {
+                        1 - (read(gate.inputs[0], &vals) ^ read(gate.inputs[1], &vals))
+                    }
+                    other => panic!("unexpected gate kind {other:?}"),
+                };
+                vals[gate.gate_id as usize] = out;
+                if gate.is_output {
+                    outputs.push(out);
+                }
+            }
+            outputs
+        }
+
+        let modes = [
+            ("AND", 1usize, 3u32),
+            ("or", 1, 3),
+            ("Xor", 1, 3),
+            ("xnor", 1, 3),
+            ("NOT", 1, 2),
+            ("half_adder", 2, 6),
+            ("FULL_ADDER", 5, 15),
+            ("unknown_default", 5, 15),
+        ];
+
+        for (mode, expected_gates, expected_soldiers) in modes {
+            for a in 0..=1u8 {
+                for b in 0..=1u8 {
+                    for cin in 0..=1u8 {
+                        let frame = build_qin1_gate_circuit_command(
+                            20,
+                            "east-basin".to_string(),
+                            format!("qin1-{mode}"),
+                            mode,
+                            a,
+                            b,
+                            cin,
+                        );
+                        let bytes = encode_client_frame(&frame).expect("encode gate circuit");
+                        let decoded = decode_client_frame(&bytes).expect("decode gate circuit");
+                        assert_eq!(frame, decoded);
+
+                        let ClientFrame::ClientCommand {
+                            payload:
+                                CommandPayload::CommitCircuit {
+                                    primary_inputs,
+                                    gates,
+                                    ..
+                                },
+                            ..
+                        } = decoded
+                        else {
+                            panic!("expected CommitCircuit");
+                        };
+
+                        assert_eq!(gates.len(), expected_gates, "gate count for {mode}");
+                        let soldiers: u32 = gates.iter().map(|g| g.kind.soldier_count()).sum();
+                        assert_eq!(soldiers, expected_soldiers, "soldier count for {mode}");
+
+                        let outs = eval_circuit(&primary_inputs, &gates);
+                        match mode.to_ascii_uppercase().as_str() {
+                            "AND" => assert_eq!(outs, vec![a & b]),
+                            "OR" => assert_eq!(outs, vec![a | b]),
+                            "XOR" => assert_eq!(outs, vec![a ^ b]),
+                            "XNOR" => assert_eq!(outs, vec![1 - (a ^ b)]),
+                            "NOT" => assert_eq!(outs, vec![1 - a]),
+                            "HALF_ADDER" => assert_eq!(outs, vec![a ^ b, a & b]),
+                            _ => {
+                                let sum = (a + b + cin) & 1;
+                                let cout = ((a + b + cin) >> 1) & 1;
+                                assert_eq!(outs, vec![sum, cout]);
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

@@ -81,9 +81,9 @@ vec3 sample_silver_flame_stars(vec3 dir, float freeze_out_factor, float atmosphe
 			float dist = length(f - offset);
 			float core = exp(-dist * dist * (layer == 0 ? 110.0 : 180.0));
 			float halo = exp(-dist * (layer == 0 ? 16.0 : 26.0)) * freeze_out_factor;
-			// Scintillation increases sharply during turbulent freeze-out / clear vacuum.
-			float twinkle = 0.72 + 0.28 * sin(TIME * (2.5 + rnd.y * 5.0) + rnd.z * 6.28318);
-			float flame_flicker = 1.0 + freeze_out_factor * 0.65 * sin(TIME * (7.0 + rnd.z * 11.0) + rnd.x * 19.0);
+			// Gentle scintillation during freeze-out / clear vacuum (half-amplitude anti-flicker).
+			float twinkle = 0.86 + 0.14 * sin(TIME * (2.5 + rnd.y * 5.0) + rnd.z * 6.28318);
+			float flame_flicker = 1.0 + freeze_out_factor * 0.325 * sin(TIME * (7.0 + rnd.z * 11.0) + rnd.x * 19.0);
 			vec3 tint = mix(vec3(0.76, 0.85, 1.0), vec3(0.95, 0.98, 1.0), freeze_out_factor);
 			color += tint * (core * twinkle + halo * 0.45 * flame_flicker);
 		}
@@ -235,7 +235,7 @@ void sky() {
 			float cross_spike_v = exp(-dx * 155.0) * exp(-dy * 12.0);
 			float cross_glare = (cross_spike_h + cross_spike_v) * smoothstep(-0.1, 0.35, cos_theta);
 
-			float shimmer = 0.85 + 0.15 * sin(TIME * (11.0 + float(i) * 3.7));
+			float shimmer = 0.95 + 0.05 * sin(TIME * (11.0 + float(i) * 3.7));
 			float omen_pulse = 1.0 + omen * (0.65 + 0.55 * sin(TIME * 4.5));
 			vec3 fs_col = mix(vec3(0.84, 0.92, 1.0), vec3(0.96, 0.98, 1.0), freeze_out_factor);
 			// Stationary Flying Star takes on a stark blood-amber warning ring.
@@ -271,9 +271,9 @@ void sky() {
 	float above_horizon = smoothstep(-0.06, 0.02, up_y);
 
 	vec3 upper_sky = base_night + total_scatter + starfield + moon_col + total_stars;
-	// Subtle high-frequency flicker hint when hourglass time acceleration engages.
-	float strobe = 1.0 + time_accel_strobe * 0.18 * sin(TIME * 28.0);
-	vec3 final_col = mix(ground_bounce, upper_sky, above_horizon) * strobe;
+	// Steady non-flickering warm horizon sheen when hourglass time acceleration engages.
+	vec3 accel_horizon_sheen = vec3(0.04, 0.028, 0.012) * time_accel_strobe * exp(-abs(up_y) * 6.0);
+	vec3 final_col = mix(ground_bounce, upper_sky, above_horizon) + accel_horizon_sheen;
 
 	COLOR = max(final_col, vec3(0.0));
 }

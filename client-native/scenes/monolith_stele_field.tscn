@@ -1,4 +1,4 @@
-[gd_scene load_steps=30 format=3]
+[gd_scene load_steps=41 format=3]
 
 [ext_resource type="Script" path="res://scripts/monolith_stele_field.gd" id="1_monolith_script"]
 [ext_resource type="Shader" path="res://shaders/shang_bronze_taotie.gdshader" id="2_bronze_shader"]
@@ -61,7 +61,7 @@ emission_energy_multiplier = 2.1
 
 [sub_resource type="BoxMesh" id="mesh_trench_floor"]
 material = SubResource("mat_bedrock")
-size = Vector3(14.8, 0.28, 9.4)
+size = Vector3(14.8, 0.36, 9.4)
 
 [sub_resource type="CylinderMesh" id="mesh_ritual_pad"]
 material = SubResource("mat_altar_pad")
@@ -72,15 +72,23 @@ radial_segments = 48
 
 [sub_resource type="BoxMesh" id="mesh_retaining_wall_long"]
 material = SubResource("mat_bedrock")
-size = Vector3(15.2, 0.9, 0.65)
+size = Vector3(15.2, 0.92, 0.65)
+
+[sub_resource type="BoxMesh" id="mesh_retaining_wall_south_wing"]
+material = SubResource("mat_bedrock")
+size = Vector3(5.8, 0.92, 0.65)
 
 [sub_resource type="BoxMesh" id="mesh_retaining_wall_short"]
 material = SubResource("mat_bedrock")
-size = Vector3(0.65, 0.9, 9.4)
+size = Vector3(0.65, 0.92, 9.4)
 
 [sub_resource type="BoxMesh" id="mesh_coping_long"]
 material = SubResource("mat_shang_bronze")
 size = Vector3(15.4, 0.14, 0.78)
+
+[sub_resource type="BoxMesh" id="mesh_coping_south_wing"]
+material = SubResource("mat_shang_bronze")
+size = Vector3(5.9, 0.14, 0.78)
 
 [sub_resource type="BoxMesh" id="mesh_coping_short"]
 material = SubResource("mat_shang_bronze")
@@ -163,37 +171,73 @@ bottom_radius = 0.38
 height = 0.1
 radial_segments = 16
 
+[sub_resource type="BoxShape3D" id="col_trench_floor"]
+size = Vector3(14.8, 0.36, 9.4)
+
+[sub_resource type="BoxShape3D" id="col_entry_ramp"]
+size = Vector3(3.6, 0.24, 1.45)
+
+[sub_resource type="BoxShape3D" id="col_wall_long"]
+size = Vector3(15.4, 1.06, 0.78)
+
+[sub_resource type="BoxShape3D" id="col_wall_south_wing"]
+size = Vector3(5.9, 1.06, 0.78)
+
+[sub_resource type="BoxShape3D" id="col_wall_short"]
+size = Vector3(0.78, 1.06, 9.6)
+
+[sub_resource type="BoxShape3D" id="col_stele_tall"]
+size = Vector3(2.2, 6.2, 1.6)
+
+[sub_resource type="BoxShape3D" id="col_stele_mid"]
+size = Vector3(1.9, 4.8, 1.4)
+
+[sub_resource type="BoxShape3D" id="col_stele_low"]
+size = Vector3(1.7, 3.6, 1.2)
+
+[sub_resource type="CylinderShape3D" id="col_burner"]
+radius = 0.68
+height = 1.15
+
 [node name="MonolithSteleField" type="Node3D"]
 script = ExtResource("1_monolith_script")
 
 [node name="BedrockTrench" type="Node3D" parent="."]
 
 [node name="TrenchSlab" type="MeshInstance3D" parent="BedrockTrench"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.08, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.06, 0)
 mesh = SubResource("mesh_trench_floor")
 
 [node name="RitualInlayPad" type="MeshInstance3D" parent="BedrockTrench"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.24, 1.9)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.26, 1.9)
 mesh = SubResource("mesh_ritual_pad")
 
 [node name="RetainingWallNorth" type="MeshInstance3D" parent="BedrockTrench"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.35, -4.75)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.34, -4.75)
 mesh = SubResource("mesh_retaining_wall_long")
 
 [node name="CopingNorth" type="MeshInstance3D" parent="BedrockTrench"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.84, -4.75)
 mesh = SubResource("mesh_coping_long")
 
-[node name="RetainingWallSouth" type="MeshInstance3D" parent="BedrockTrench"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.35, 4.75)
-mesh = SubResource("mesh_retaining_wall_long")
+[node name="RetainingWallSouthWest" type="MeshInstance3D" parent="BedrockTrench"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.7, 0.34, 4.75)
+mesh = SubResource("mesh_retaining_wall_south_wing")
 
-[node name="CopingSouth" type="MeshInstance3D" parent="BedrockTrench"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.84, 4.75)
-mesh = SubResource("mesh_coping_long")
+[node name="CopingSouthWest" type="MeshInstance3D" parent="BedrockTrench"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.7, 0.84, 4.75)
+mesh = SubResource("mesh_coping_south_wing")
+
+[node name="RetainingWallSouthEast" type="MeshInstance3D" parent="BedrockTrench"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.7, 0.34, 4.75)
+mesh = SubResource("mesh_retaining_wall_south_wing")
+
+[node name="CopingSouthEast" type="MeshInstance3D" parent="BedrockTrench"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.7, 0.84, 4.75)
+mesh = SubResource("mesh_coping_south_wing")
 
 [node name="RetainingWallWest" type="MeshInstance3D" parent="BedrockTrench"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7.45, 0.35, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7.45, 0.34, 0)
 mesh = SubResource("mesh_retaining_wall_short")
 
 [node name="CopingWest" type="MeshInstance3D" parent="BedrockTrench"]
@@ -201,7 +245,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7.45, 0.84, 0)
 mesh = SubResource("mesh_coping_short")
 
 [node name="RetainingWallEast" type="MeshInstance3D" parent="BedrockTrench"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 7.45, 0.35, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 7.45, 0.34, 0)
 mesh = SubResource("mesh_retaining_wall_short")
 
 [node name="CopingEast" type="MeshInstance3D" parent="BedrockTrench"]
@@ -333,3 +377,57 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.4, 1.8)
 light_color = Color(0.76, 0.62, 0.36, 1)
 light_energy = 1.2
 omni_range = 14.0
+
+[node name="SteleFieldColliders" type="StaticBody3D" parent="."]
+
+[node name="TrenchFloorCol" type="CollisionShape3D" parent="SteleFieldColliders"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.06, 0)
+shape = SubResource("col_trench_floor")
+
+[node name="SouthEntryRampCol" type="CollisionShape3D" parent="SteleFieldColliders"]
+transform = Transform3D(1, 0, 0, 0, 0.985, -0.1725, 0, 0.1725, 0.985, 0, 0.002, 5.38)
+shape = SubResource("col_entry_ramp")
+
+[node name="WallNorthCol" type="CollisionShape3D" parent="SteleFieldColliders"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.38, -4.75)
+shape = SubResource("col_wall_long")
+
+[node name="WallSouthWestCol" type="CollisionShape3D" parent="SteleFieldColliders"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.7, 0.38, 4.75)
+shape = SubResource("col_wall_south_wing")
+
+[node name="WallSouthEastCol" type="CollisionShape3D" parent="SteleFieldColliders"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.7, 0.38, 4.75)
+shape = SubResource("col_wall_south_wing")
+
+[node name="WallWestCol" type="CollisionShape3D" parent="SteleFieldColliders"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7.45, 0.38, 0)
+shape = SubResource("col_wall_short")
+
+[node name="WallEastCol" type="CollisionShape3D" parent="SteleFieldColliders"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 7.45, 0.38, 0)
+shape = SubResource("col_wall_short")
+
+[node name="SteleCenterCol" type="CollisionShape3D" parent="SteleFieldColliders"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.3, -0.3)
+shape = SubResource("col_stele_tall")
+
+[node name="SteleWestCol" type="CollisionShape3D" parent="SteleFieldColliders"]
+transform = Transform3D(0.965926, 0, 0.258819, 0, 1, 0, -0.258819, 0, 0.965926, -3.1, 2.6, -0.8)
+shape = SubResource("col_stele_mid")
+
+[node name="SteleEastCol" type="CollisionShape3D" parent="SteleFieldColliders"]
+transform = Transform3D(0.965926, 0, -0.258819, 0, 1, 0, 0.258819, 0, 0.965926, 3.1, 2.6, -0.7)
+shape = SubResource("col_stele_mid")
+
+[node name="SteleFarWestCol" type="CollisionShape3D" parent="SteleFieldColliders"]
+transform = Transform3D(0.866025, 0, 0.5, 0, 1, 0, -0.5, 0, 0.866025, -5.2, 2.0, 1.0)
+shape = SubResource("col_stele_low")
+
+[node name="SteleFarEastCol" type="CollisionShape3D" parent="SteleFieldColliders"]
+transform = Transform3D(0.866025, 0, -0.5, 0, 1, 0, 0.5, 0, 0.866025, 5.2, 2.0, 1.0)
+shape = SubResource("col_stele_low")
+
+[node name="BurnerCol" type="CollisionShape3D" parent="SteleFieldColliders"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.82, 2.25)
+shape = SubResource("col_burner")

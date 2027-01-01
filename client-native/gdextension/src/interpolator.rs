@@ -706,7 +706,7 @@ mod tests {
             observer_lon_deg: 108.9,
             surface_radiative_flux_wm2: 1361.0,
             surface_temp_kelvin: temp_k,
-            effective_gravity_vec: [0.0, -9.81, 0.0],
+            effective_gravity_vec: [0.0, 0.0, -9.81],
             stars: [
                 make_star(0, star0_az_deg, 30.0, pol0),
                 make_star(1, 120.0, 15.0, PolarizationState::FlyingStar),
@@ -944,5 +944,20 @@ mod tests {
         assert_eq!(f2.exodus_ships_completed, 1000);
         assert!(f2.exodus_fleet_ignited);
         assert!(f2.calendar_forecast.is_none());
+    }
+
+    #[test]
+    fn enu_gravity_interpolates_smoothly_toward_syzygy_lift() {
+        let mut interp = SkyInterpolator::new();
+        let snap1 = make_snapshot(1, 184, 1, 20.0, 290.0, PolarizationState::SolarCorona);
+        let mut snap2 = make_snapshot(1, 184, 2, 21.0, 340.0, PolarizationState::SolarCorona);
+        snap2.effective_gravity_vec = [0.4, -0.2, 1.8];
+        interp.push_snapshot(snap1);
+        interp.push_snapshot(snap2);
+
+        let mid = interp.sample_between(0.5).expect("midpoint frame");
+        assert!((mid.effective_gravity_vec[0] - 0.2).abs() < 1e-4);
+        assert!((mid.effective_gravity_vec[1] + 0.1).abs() < 1e-4);
+        assert!((mid.effective_gravity_vec[2] - (-9.81 + 1.8) * 0.5).abs() < 1e-4);
     }
 }

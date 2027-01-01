@@ -15,9 +15,23 @@ use crate::session::{
     NetworkSession, SessionConfig, SessionEvent, build_build_exodus_ships_command,
     build_dehydrate_command, build_engrave_monolith_command, build_excavate_monolith_command,
     build_ignite_exodus_fleet_command, build_micro_perturbation_command,
-    build_qin1_full_adder_command, build_rehydrate_command, build_run_ephemeris_forecast_command,
-    build_upgrade_vault_command,
+    build_qin1_full_adder_command, build_qin1_gate_circuit_command, build_rehydrate_command,
+    build_run_ephemeris_forecast_command, build_upgrade_vault_command,
 };
+
+/// Maps a server topocentric ENU vector `[east, north, up]` into Godot's right-handed
+/// Y-up world coordinates `[+X = east, +Y = up, -Z = north]`.
+#[inline]
+pub fn enu_to_godot_xyz(enu: [f32; 3]) -> [f32; 3] {
+    [enu[0], enu[2], -enu[1]]
+}
+
+/// Converts a server ENU vector `[east, north, up]` into a Godot `Vector3` (`+X=East, +Y=Up, -Z=North`).
+#[inline]
+pub fn enu_to_godot_vec3(enu: [f32; 3]) -> Vector3 {
+    let g = enu_to_godot_xyz(enu);
+    Vector3::new(g[0], g[1], g[2])
+}
 
 struct PendingCommandAck {
     client_seq: u64,
@@ -280,6 +294,47 @@ impl Civ192NetBridge {
             (a & 1) as u8,
             (b & 1) as u8,
             0,
+        );
+        match session.send_frame(frame) {
+            Ok(()) => seq as i64,
+            Err(e) => {
+                self.last_error = e;
+                -1
+            }
+        }
+    }
+
+    /// Submits a selectable Qin-1 human-computer gate netlist (`AND`, `OR`, `XOR`, `XNOR`, `NOT`, `HALF_ADDER`, `FULL_ADDER`).
+    #[func]
+    pub fn cmd_commit_qin1_circuit(
+        &mut self,
+        settlement_id: GString,
+        gate_mode: GString,
+        a: i64,
+        b: i64,
+        cin: i64,
+    ) -> i64 {
+        let sid = self.resolve_settlement_id(&settlement_id);
+        let Some(session) = self.session.as_ref() else {
+            self.last_error = "cannot send COMMIT_CIRCUIT: not connected".to_string();
+            return -1;
+        };
+        let seq = session.allocate_seq();
+        let mode_str = gate_mode.to_string();
+        let mode_slug = mode_str.trim().to_ascii_lowercase().replace('_', "-");
+        let formation_id = if mode_slug.is_empty() {
+            format!("qin1-circuit-seq-{seq}")
+        } else {
+            format!("qin1-{mode_slug}-seq-{seq}")
+        };
+        let frame = build_qin1_gate_circuit_command(
+            seq,
+            sid,
+            formation_id,
+            &mode_str,
+            (a & 1) as u8,
+            (b & 1) as u8,
+            (cin & 1) as u8,
         );
         match session.send_frame(frame) {
             Ok(()) => seq as i64,
@@ -673,11 +728,7 @@ fn populate_sky_dictionary(dict: &mut Dictionary, frame: &InterpolatedSkyFrame) 
     dict.set("surface_temp_kelvin", frame.surface_temp_kelvin as f64);
     dict.set(
         "effective_gravity",
-        Vector3::new(
-            frame.effective_gravity_vec[0],
-            frame.effective_gravity_vec[1],
-            frame.effective_gravity_vec[2],
-        ),
+        enu_to_godot_vec3(frame.effective_gravity_vec),
     );
     dict.set("era", era_to_str(frame.era));
     dict.set("active_catastrophe", catastrophe_to_str(frame.active_catastrophe));
@@ -795,4 +846,16 @@ fn calendar_forecast_to_dict(forecast: &CalendarForecastSnapshot) -> Dictionary 
         forecast.generated_sim_time_years,
     );
     d
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn enu_to_godot_maps_gravity_axes_accurately() {
+        assert_eq!(enu_to_godot_xyz([0.0, 0.0, -9.81]), [0.0, -9.81, 0.0]);
+        assert_eq!(enu_to_godot_xyz([0.0, 0.0, 1.8]), [0.0, 1.8, 0.0]);
+        assert_eq!(enu_to_godot_xyz([1.2, 3.4, 2.5]), [1.2, 2.5, -3.4]);
+    }
 }

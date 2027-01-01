@@ -7,16 +7,17 @@ config_version=5
 [application]
 
 config/name="Civilization No. 192"
-config/version="0.2.0"
+config/version="0.2.1"
 config/description="Hard sci-fi embodiment of the canonical Three-Body game (Civ #000 through Civ #192 and the 30x30 Exodus Star Array)."
 run/main_scene="res://scenes/main_world.tscn"
 config/features=PackedStringArray("4.3", "Forward Plus")
 
 [display]
 
-window/size/viewport_width=1920
-window/size/viewport_height=1080
-window/size/mode=0
+window/size/viewport_width=1600
+window/size/viewport_height=900
+window/size/mode=2
+window/dpi/allow_hidpi=true
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/vsync/vsync_mode=1
@@ -35,11 +36,11 @@ textures/vram_compression/import_etc2_astc=true
 textures/default_filters/anisotropic_filtering_level=4
 anti_aliasing/quality/msaa_3d=2
 anti_aliasing/quality/screen_space_aa=1
-anti_aliasing/quality/use_taa=true
+anti_aliasing/quality/use_taa=false
 lights_and_shadows/directional_shadow/size=4096
 lights_and_shadows/directional_shadow/soft_shadow_filter_quality=3
 lights_and_shadows/positional_shadow/atlas_size=4096
-environment/sdfgi/enabled=true
+environment/sdfgi/enabled=false
 environment/sdfgi/cascades=6
 environment/sdfgi/min_cell_size=0.25
 environment/sdfgi/probe_ray_count=2

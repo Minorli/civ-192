@@ -2,13 +2,13 @@ extends Node3D
 class_name SkyRigController
 
 ## Bridges the Rust Civ192NetBridge GDExtension node (with graceful pure-GDScript
-## WebSocketPeer binary protobuf fallback) to drive:
+## WebSocketPeer binary protobuf fallback and full offline playable sandbox) to drive:
 ##   - WorldEnvironment sky shader uniforms (trisolaran_sky_polarization.gdshader)
-##   - Three DirectionalLight3D shadow casters matching the 3 projected suns
+##   - Three anti-flicker damped DirectionalLight3D casters (single dominant shadow caster)
 ##   - Local effective tidal gravity via PhysicsServer3D.area_set_param
-##     (enabling weightless / upward fall during Tri-Solar Syzygy)
+##     (exact ENU [east, north, up] -> Godot Y-up Vector3(east, up, -north))
 ##   - Three-layer atmospheric freeze snow shader uniforms
-##   - Hourglass time-compression skylight strobing ("game time accelerated")
+##   - Interactive 3D Qin-1 Human-Column Computer formation
 ##   - Downstream scene hooks (Zhaoge pyramid EXIT portal, Giant Moon, Exodus)
 
 signal snapshot_applied(snapshot: Dictionary)
@@ -32,6 +32,18 @@ const HEARTBEAT_INTERVAL_SEC: float = 15.0
 const DEFAULT_GRAVITY_MS2: float = 9.8
 const DEFAULT_LAN_WS_URL: String = "ws://172.16.0.128:9192/ws"
 
+const SANDBOX_TECH_ERAS := [
+	{"code": "BONFIRE_GNOMON", "sage": "伏羲氏 · 圭表观影"},
+	{"code": "WARRING_STATES_BRONZE", "sage": "周文王 · 乾坤八卦"},
+	{"code": "EASTERN_HAN_CELESTIAL_SPHERE", "sage": "墨子 · 铜球浑天"},
+	{"code": "STEAM_RAIL_PARALLAX", "sage": "哥白尼 · 铁轨视差"},
+	{"code": "RENAISSANCE_GOTHIC_SPIRE", "sage": "伽利略 · 尖塔干仓"},
+	{"code": "QIN_EMPIRE_HUMAN_COMPUTER", "sage": "秦始皇 · 冯诺伊曼"},
+	{"code": "MODERN_GLOBAL_NETWORK", "sage": "爱因斯坦 · 全球电波"},
+	{"code": "ATOMIC_INFORMATION_PENDULUM", "sage": "第192号 · 巨摆先贤"},
+	{"code": "INTERSTELLAR_EXODUS_SHIPYARD", "sage": "远征执政官 · 千舰星阵"},
+]
+
 @export var server_ws_url: String = "ws://172.16.0.128:9192/ws"
 @export var player_handle: String = "Hairen"
 @export var settlement_id: String = "east-basin"
@@ -49,6 +61,7 @@ const DEFAULT_LAN_WS_URL: String = "ws://172.16.0.128:9192/ws"
 @export_node_path("Node3D") var monuments_path: NodePath
 @export_node_path("Node3D") var dry_vault_path: NodePath
 @export_node_path("Node3D") var monolith_field_path: NodePath
+@export_node_path("Node3D") var qin1_field_path: NodePath
 @export_node_path("Node") var soundscape_path: NodePath
 
 var _world_env: WorldEnvironment
@@ -61,6 +74,7 @@ var _pyramid_node: Node
 var _monuments_node: Node
 var _dry_vault_node: Node
 var _monolith_field_node: Node
+var _qin1_field_node: Node
 var _soundscape_node: Node
 
 var _native_bridge: Object = null
@@ -72,13 +86,27 @@ var _heartbeat_nonce: int = 1
 var _last_epoch_id: int = 0
 var _last_exit_active: bool = false
 var _preview_time: float = 0.0
-var _strobe_accum: float = 0.0
+var _last_frame_dt: float = 0.016
 var _current_time_compression: float = 1.0
 var _current_snapshot: Dictionary = {}
 var _last_connection_state: String = "OFFLINE_SANDBOX"
 var _last_rtt_ms: float = -1.0
 var _last_civ_label: String = "Civ #192"
 var _last_error_text: String = ""
+
+# Anti-flicker smoothed directional light state (3 projected suns).
+var _smoothed_light_dirs: Array[Vector3] = [
+	Vector3(0.0, 1.0, 0.0),
+	Vector3(0.0, -1.0, 0.0),
+	Vector3(0.0, -1.0, 0.0),
+]
+var _smoothed_light_energies: Array[float] = [0.0, 0.0, 0.0]
+var _smoothed_light_colors: Array[Color] = [
+	Color(1.0, 0.96, 0.90),
+	Color(0.76, 0.86, 1.0),
+	Color(0.76, 0.86, 1.0),
+]
+var _light_initialized: Array[bool] = [false, false, false]
 
 # Pre-allocated uniform arrays to avoid per-frame allocations.
 var _u_star_dirs: PackedVector3Array = PackedVector3Array([Vector3.UP, Vector3.UP, Vector3.UP])
@@ -87,6 +115,23 @@ var _u_star_mag: PackedFloat32Array = PackedFloat32Array([-26.7, 2.5, 3.1])
 var _u_star_pol: PackedFloat32Array = PackedFloat32Array([0.0, 1.0, 1.0])
 var _u_star_omen: PackedFloat32Array = PackedFloat32Array([0.0, 0.0, 0.0])
 var _u_star_ecl: PackedInt32Array = PackedInt32Array([0, 0, 0])
+
+# Playable Offline Sandbox civilization state ("独步演武").
+var _sandbox_time_scale: float = 1.0
+var _sandbox_scenario: String = "STABLE_DAWN"
+var _sandbox_seq: int = 0
+var _sandbox_orbital_perturbation: float = 0.0
+var _sandbox_awake_population: int = 120000
+var _sandbox_dehydrated_rolls: int = 30000
+var _sandbox_vault_tier: int = 3
+var _sandbox_tech_era_idx: int = 1
+var _sandbox_discovered_monoliths: int = 2
+var _sandbox_unexcavated_monoliths: int = 5
+var _sandbox_exodus_ships: int = 300
+var _sandbox_exodus_ignited: bool = false
+var _sandbox_last_forecast: Dictionary = {}
+var _sandbox_pending_acks: Array = []
+var _sandbox_pending_events: Array = []
 
 
 func _ready() -> void:
@@ -100,8 +145,11 @@ func _ready() -> void:
 func _resolve_scene_refs() -> void:
 	if not world_environment_path.is_empty():
 		_world_env = get_node_or_null(world_environment_path) as WorldEnvironment
-		if _world_env and _world_env.environment and _world_env.environment.sky:
-			_sky_mat = _world_env.environment.sky.sky_material as ShaderMaterial
+		if _world_env and _world_env.environment:
+			# Guard against SDFGI cascade flicker when DirectionalLights track moving suns.
+			_world_env.environment.sdfgi_enabled = false
+			if _world_env.environment.sky:
+				_sky_mat = _world_env.environment.sky.sky_material as ShaderMaterial
 
 	_sun_lights.clear()
 	for p in [sun_light_0_path, sun_light_1_path, sun_light_2_path]:
@@ -130,6 +178,10 @@ func _resolve_scene_refs() -> void:
 		_dry_vault_node = get_node_or_null(dry_vault_path)
 	if not monolith_field_path.is_empty():
 		_monolith_field_node = get_node_or_null(monolith_field_path)
+	if not qin1_field_path.is_empty():
+		_qin1_field_node = get_node_or_null(qin1_field_path)
+	if _qin1_field_node == null:
+		_qin1_field_node = get_node_or_null("Qin1FormationField")
 	if not soundscape_path.is_empty():
 		_soundscape_node = get_node_or_null(soundscape_path)
 
@@ -307,12 +359,212 @@ func get_last_error() -> String:
 	return _last_error_text
 
 
+# ---------------------------------------------------------------------------
+# Interactive Qin-1 Human-Column Computer Controls
+# ---------------------------------------------------------------------------
+func send_qin1_circuit(gate_mode: String, a: int, b: int, cin: int = 0) -> int:
+	var norm_mode := _normalize_qin1_mode(gate_mode)
+	var bit_a := a & 1
+	var bit_b := b & 1
+	var bit_cin := cin & 1
+
+	var form_state: Dictionary = {}
+	if _qin1_field_node != null and _qin1_field_node.has_method("set_formation_circuit"):
+		var raw_state: Variant = _qin1_field_node.call("set_formation_circuit", norm_mode, bit_a, bit_b, bit_cin)
+		if raw_state is Dictionary:
+			form_state = raw_state as Dictionary
+
+	if not offline_preview_mode and _native_bridge != null:
+		if _native_bridge.has_method("cmd_commit_qin1_circuit"):
+			return int(_native_bridge.call("cmd_commit_qin1_circuit", settlement_id, norm_mode, bit_a, bit_b, bit_cin))
+		if _native_bridge.has_method("cmd_commit_qin1_adder_test"):
+			return int(_native_bridge.call("cmd_commit_qin1_adder_test", settlement_id, bit_a, bit_b))
+		return -1
+
+	if offline_preview_mode:
+		var seq := _next_sandbox_seq()
+		_advance_sandbox_era(5) # QIN_EMPIRE_HUMAN_COMPUTER
+		var out_sum := int(form_state.get("out_sum", (bit_a + bit_b + bit_cin) & 1))
+		var out_carry := int(form_state.get("out_carry", ((bit_a + bit_b + bit_cin) >> 1) & 1))
+		var has_fault := bool(form_state.get("has_fault", false))
+		var gate_count := int(form_state.get("gate_count", _canonical_gate_count(norm_mode)))
+		var soldiers := _canonical_gate_soldiers(norm_mode)
+		var out_bits := PackedByteArray([out_sum, out_carry]) if (norm_mode == "HALF_ADDER" or norm_mode == "FULL_ADDER") else PackedByteArray([out_sum])
+		var out_val := ((out_carry << 1) | out_sum) if out_bits.size() > 1 else out_sum
+		var msg := "秦一号 %s 门阵推演完毕（A=%d, B=%d, Cin=%d -> 输出=%d）" % [norm_mode, bit_a, bit_b, bit_cin, out_val]
+		if has_fault:
+			msg += "，警告：检测到执旗兵误报偏差，请遣轻骑纠谬"
+		_sandbox_pending_acks.append({
+			"client_seq": seq,
+			"accepted": true,
+			"code": "CIRCUIT_EVALUATED",
+			"message": msg,
+			"circuit_eval": {
+				"formation_id": "sandbox-qin1-%s-%d" % [norm_mode.to_lower(), seq],
+				"gate_count": gate_count,
+				"total_soldiers": soldiers,
+				"output_unsigned_value": out_val,
+				"soldier_faults_corrected": int(form_state.get("faults_corrected", 0)),
+				"output_bits": out_bits,
+			},
+		})
+		return seq
+
+	return -1
+
+
+func inject_qin1_soldier_fault() -> int:
+	if _qin1_field_node != null and _qin1_field_node.has_method("inject_random_fault"):
+		var idx := int(_qin1_field_node.call("inject_random_fault"))
+		if offline_preview_mode:
+			_sandbox_pending_events.append({
+				"epoch_id": 192,
+				"civ_number": 192,
+				"civ_label": "Civ #192",
+				"event_code": "QIN1_SOLDIER_FAULT",
+				"headline": "秦一号军阵执旗兵误报",
+				"detail": "第 %d 号甲士黑白旗信号错乱，总输出已受污染，请即刻遣轻骑纠谬。" % idx,
+				"sim_time_years": float(_current_snapshot.get("sim_time_years", 2048.0)),
+			})
+		return idx
+	return -1
+
+
+func correct_qin1_soldier_fault() -> bool:
+	if _qin1_field_node != null and _qin1_field_node.has_method("correct_active_fault"):
+		var ok := bool(_qin1_field_node.call("correct_active_fault"))
+		if ok and offline_preview_mode:
+			var seq := _next_sandbox_seq()
+			var st := get_qin1_state()
+			_sandbox_pending_acks.append({
+				"client_seq": seq,
+				"accepted": true,
+				"code": "QIN1_FAULT_CORRECTED",
+				"message": "预备队轻骑已替换错旗甲士，阵势真值复归（累计纠谬 %d 次）。" % int(st.get("faults_corrected", 0)),
+			})
+		return ok
+	return false
+
+
+func get_qin1_state() -> Dictionary:
+	if _qin1_field_node != null and _qin1_field_node.has_method("get_formation_state"):
+		var raw: Variant = _qin1_field_node.call("get_formation_state")
+		if raw is Dictionary:
+			return raw as Dictionary
+	return {
+		"gate_mode": "FULL_ADDER",
+		"a": 1,
+		"b": 1,
+		"cin": 0,
+		"out_sum": 0,
+		"out_carry": 1,
+		"gate_count": 5,
+		"total_soldiers": 3072,
+		"has_fault": false,
+		"fault_index": 412,
+		"faults_corrected": 0,
+	}
+
+
+# ---------------------------------------------------------------------------
+# Offline Sandbox Time Scale & Canonical Catastrophe Scenarios
+# ---------------------------------------------------------------------------
+func set_sandbox_time_scale(scale: float) -> void:
+	_sandbox_time_scale = clampf(scale, 0.0, 120.0)
+	if offline_preview_mode:
+		_apply_snapshot(_build_preview_snapshot(_preview_time))
+
+
+func get_sandbox_time_scale() -> float:
+	return _sandbox_time_scale
+
+
+func trigger_sandbox_scenario(scenario_id: String) -> String:
+	var norm := scenario_id.strip_edges().to_upper()
+	var title := ""
+	var detail := ""
+
+	match norm:
+		"STABLE_DAWN":
+			_sandbox_scenario = "STABLE_DAWN"
+			title = "恒纪元·朝歌朗日"
+			detail = "一轮真阳高悬朝歌上空，两颗远遁飞星缀于天际，坤舆重力稳固。"
+		"FLYING_STAR_OMEN":
+			_sandbox_scenario = "FLYING_STAR_OMEN"
+			title = "飞星不动·大凶前兆"
+			detail = "一颗飞星横移归零且直逼本星，地表急剧升温，须即刻筹备脱水。"
+		"GIANT_SUN_INFERNO":
+			_sandbox_scenario = "GIANT_SUN_INFERNO"
+			title = "巨日凌空·烈焰乱纪"
+			detail = "巨日迫近占据苍穹，地表飙升至 640 K，唯有深筑干仓可存续火种。"
+		"ETERNAL_NIGHT_SNOW":
+			_sandbox_scenario = "ETERNAL_NIGHT_SNOW"
+			title = "四十八年长夜·三层氧氮雪"
+			detail = "三星尽化飞星远遁，大气析出氧氮云母雪，寒极 62 K 真空星海如银焰。"
+		"TRI_SOLAR_SYZYGY":
+			_sandbox_scenario = "TRI_SOLAR_SYZYGY"
+			title = "三日连珠·天潮失重"
+			detail = "三星与行星共线拉起巨潮，局部重力倒悬向上（+1.35 m/s²），万物轻举浮空。"
+		"GREAT_RIP_MOON":
+			_sandbox_scenario = "GREAT_RIP_MOON"
+			title = "大撕裂·残月占天"
+			detail = "洛希极限撕裂地表岩壳，残裂巨月高悬苍穹四分之一天幕。"
+		"EXODUS_FINALE":
+			_sandbox_scenario = "EXODUS_FINALE"
+			_sandbox_exodus_ships = 1000
+			_sandbox_exodus_ignited = true
+			_advance_sandbox_era(8)
+			title = "第192号拐点·千舰破晓"
+			detail = "同步轨道三十乘三十正方形千舰星阵轰然点火，一千颗小太阳淹没晨曦。"
+			if _monuments_node != null and _monuments_node.has_method("ignite_exodus_array"):
+				_monuments_node.call("ignite_exodus_array")
+			if _soundscape_node != null and _soundscape_node.has_method("trigger_exodus_ignition_chord"):
+				_soundscape_node.call("trigger_exodus_ignition_chord")
+		_:
+			_sandbox_scenario = "STABLE_DAWN"
+			title = "恒纪元·朝歌朗日"
+			detail = "已复归恒纪元朝歌朗日基准天象。"
+
+	if offline_preview_mode:
+		_sandbox_pending_events.append({
+			"epoch_id": 192,
+			"civ_number": 192,
+			"civ_label": "Civ #192",
+			"event_code": "SANDBOX_SCENARIO_%s" % _sandbox_scenario,
+			"headline": "演武天象切换：%s" % title,
+			"detail": detail,
+			"sim_time_years": 2048.0 + _preview_time * 0.01,
+		})
+		_apply_snapshot(_build_preview_snapshot(_preview_time))
+
+	return title
+
+
+# ---------------------------------------------------------------------------
+# Sovereign Governance Decrees (Online Bridge + Full Offline Sandbox)
+# ---------------------------------------------------------------------------
 func send_dehydrate(ratio: float = 0.85) -> int:
 	var clamped_ratio := clampf(ratio, 0.0, 1.0)
 	if _dry_vault_node != null and _dry_vault_node.has_method("trigger_dehydrate"):
 		_dry_vault_node.call("trigger_dehydrate", clamped_ratio)
 	if not offline_preview_mode and _native_bridge != null and _native_bridge.has_method("cmd_dehydrate"):
 		return int(_native_bridge.call("cmd_dehydrate", settlement_id, clamped_ratio))
+	if offline_preview_mode:
+		var seq := _next_sandbox_seq()
+		var vault_cap := _sandbox_vault_capacity()
+		var available_space := maxi(vault_cap - _sandbox_dehydrated_rolls, 0)
+		var desired := int(round(float(_sandbox_awake_population) * clamped_ratio))
+		var moved := mini(desired, available_space)
+		_sandbox_awake_population = maxi(_sandbox_awake_population - moved, 0)
+		_sandbox_dehydrated_rolls += moved
+		var accepted := moved > 0
+		_sandbox_pending_acks.append({
+			"client_seq": seq,
+			"accepted": accepted,
+			"code": "DEHYDRATE_OK" if accepted else "VAULT_FULL",
+			"message": ("已卷折入仓 %d 具脱水皮卷（苏醒余 %d，干仓 %d/%d）。" % [moved, _sandbox_awake_population, _sandbox_dehydrated_rolls, vault_cap]) if accepted else "地下干仓已满或无苏醒人口可脱水，请先深筑干仓。",
+		})
+		return seq
 	return -1
 
 
@@ -321,6 +573,27 @@ func send_rehydrate() -> int:
 		_dry_vault_node.call("trigger_rehydrate")
 	if not offline_preview_mode and _native_bridge != null and _native_bridge.has_method("cmd_rehydrate"):
 		return int(_native_bridge.call("cmd_rehydrate", settlement_id))
+	if offline_preview_mode:
+		var seq := _next_sandbox_seq()
+		var cur_temp := float(_current_snapshot.get("surface_temp_kelvin", 289.0))
+		if cur_temp <= 273.15:
+			_sandbox_pending_acks.append({
+				"client_seq": seq,
+				"accepted": false,
+				"code": "LAKE_FROZEN",
+				"message": "春水湖冰封（%.1f K <= 273.15 K），皮卷无法舒展复生。" % cur_temp,
+			})
+			return seq
+		var revived := _sandbox_dehydrated_rolls
+		_sandbox_awake_population += revived
+		_sandbox_dehydrated_rolls = 0
+		_sandbox_pending_acks.append({
+			"client_seq": seq,
+			"accepted": revived > 0,
+			"code": "REHYDRATE_OK" if revived > 0 else "NO_ROLLS",
+			"message": ("已自干仓浸泡复生 %d 人（当前苏醒人口 %d）。" % [revived, _sandbox_awake_population]) if revived > 0 else "干仓内已无待复生脱水皮卷。",
+		})
+		return seq
 	return -1
 
 
@@ -333,18 +606,44 @@ func send_engrave_monolith(
 ) -> int:
 	if not offline_preview_mode and _native_bridge != null and _native_bridge.has_method("cmd_engrave_monolith"):
 		return int(_native_bridge.call("cmd_engrave_monolith", settlement_id, stratum_tier, title, payload, lat, lon))
+	if offline_preview_mode:
+		var seq := _next_sandbox_seq()
+		_sandbox_discovered_monoliths += 1
+		if stratum_tier >= 3:
+			_advance_sandbox_era(mini(stratum_tier, SANDBOX_TECH_ERAS.size() - 1))
+		_sandbox_pending_acks.append({
+			"client_seq": seq,
+			"accepted": true,
+			"code": "MONOLITH_ENGRAVED",
+			"message": "已将 %d 阶抗毁石碑「%s」深埋地壳（累计在册 %d 通）。" % [stratum_tier, title, _sandbox_discovered_monoliths],
+		})
+		return seq
 	return -1
 
 
 func send_qin1_adder_test(a: int = 1, b: int = 1) -> int:
+	if _qin1_field_node != null and _qin1_field_node.has_method("set_formation_circuit"):
+		_qin1_field_node.call("set_formation_circuit", "FULL_ADDER", a & 1, b & 1, 0)
 	if not offline_preview_mode and _native_bridge != null and _native_bridge.has_method("cmd_commit_qin1_adder_test"):
 		return int(_native_bridge.call("cmd_commit_qin1_adder_test", settlement_id, a, b))
+	if offline_preview_mode:
+		return send_qin1_circuit("FULL_ADDER", a, b, 0)
 	return -1
 
 
 func send_micro_perturbation(kind_code: String = "IRRIGATION_ALBEDO_SHIFT", tier: int = 2) -> int:
 	if not offline_preview_mode and _native_bridge != null and _native_bridge.has_method("cmd_micro_perturbation"):
 		return int(_native_bridge.call("cmd_micro_perturbation", settlement_id, kind_code, tier))
+	if offline_preview_mode:
+		var seq := _next_sandbox_seq()
+		_sandbox_orbital_perturbation += 0.08 * float(maxi(tier, 1))
+		_sandbox_pending_acks.append({
+			"client_seq": seq,
+			"accepted": true,
+			"code": "PERTURBATION_APPLIED",
+			"message": "已向离线演武轨道注入 %s（强度 %d 阶）蝴蝶微扰。" % [kind_code, tier],
+		})
+		return seq
 	return -1
 
 
@@ -356,33 +655,161 @@ func send_excavate_monolith(monolith_id: int = 0) -> int:
 		target_id = int(_current_snapshot.get("discovered_monolith_count", 0)) + 1
 	if not offline_preview_mode and _native_bridge != null and _native_bridge.has_method("cmd_excavate_monolith"):
 		return int(_native_bridge.call("cmd_excavate_monolith", settlement_id, target_id))
+	if offline_preview_mode:
+		var seq := _next_sandbox_seq()
+		if _sandbox_unexcavated_monoliths > 0:
+			_sandbox_unexcavated_monoliths -= 1
+			_sandbox_discovered_monoliths += 1
+			_advance_sandbox_era(_sandbox_tech_era_idx + 1)
+			var era_info: Dictionary = SANDBOX_TECH_ERAS[_sandbox_tech_era_idx]
+			_sandbox_pending_acks.append({
+				"client_seq": seq,
+				"accepted": true,
+				"code": "MONOLITH_EXCAVATED",
+				"message": "破译深层残碑 #%d，文明跃迁至「%s」（尚余 %d 通待掘）。" % [target_id, str(era_info["sage"]), _sandbox_unexcavated_monoliths],
+			})
+		else:
+			_sandbox_pending_acks.append({
+				"client_seq": seq,
+				"accepted": false,
+				"code": "NO_UNEXCAVATED_MONOLITH",
+				"message": "当前地层所有先贤残碑均已出土破译。",
+			})
+		return seq
 	return -1
 
 
 func send_upgrade_vault() -> int:
 	if not offline_preview_mode and _native_bridge != null and _native_bridge.has_method("cmd_upgrade_vault"):
 		return int(_native_bridge.call("cmd_upgrade_vault", settlement_id))
+	if offline_preview_mode:
+		var seq := _next_sandbox_seq()
+		if _sandbox_vault_tier < 9:
+			_sandbox_vault_tier += 1
+			if _sandbox_vault_tier >= 4:
+				_advance_sandbox_era(mini(_sandbox_vault_tier - 1, SANDBOX_TECH_ERAS.size() - 1))
+			_sandbox_pending_acks.append({
+				"client_seq": seq,
+				"accepted": true,
+				"code": "VAULT_UPGRADED",
+				"message": "地下干仓深筑至 %d 阶，容积扩展至 %d 具皮卷。" % [_sandbox_vault_tier, _sandbox_vault_capacity()],
+			})
+		else:
+			_sandbox_pending_acks.append({
+				"client_seq": seq,
+				"accepted": false,
+				"code": "VAULT_MAX_TIER",
+				"message": "地下深岩干仓已达玖阶极深极限。",
+			})
+		return seq
 	return -1
 
 
 func send_ephemeris_forecast(precision_bits: int = 16) -> int:
 	if not offline_preview_mode and _native_bridge != null and _native_bridge.has_method("cmd_run_ephemeris_forecast"):
 		return int(_native_bridge.call("cmd_run_ephemeris_forecast", settlement_id, precision_bits))
+	if offline_preview_mode:
+		var seq := _next_sandbox_seq()
+		var bits := clampi(precision_bits, 8, 64)
+		var base_temp := float(_current_snapshot.get("surface_temp_kelvin", 289.0))
+		var cur_era := str(_current_snapshot.get("era", "STABLE_ERA"))
+		var curve := PackedFloat32Array()
+		var drift_scale := 26.0 if bits <= 8 else (16.0 if bits <= 16 else (9.0 if bits <= 32 else 4.5))
+		var chaotic_bias := 1.8 if cur_era == "CHAOTIC_ERA" else 0.65
+		for k in range(24):
+			var frac := float(k) / 23.0
+			var lyapunov := exp(frac * 1.45) - 1.0
+			var osc := sin(frac * TAU * 1.5 + _preview_time * 0.25 + float(bits) * 0.1)
+			var sample_k := clampf(base_temp + osc * drift_scale * (0.4 + lyapunov * chaotic_bias), 45.0, 980.0)
+			curve.append(sample_k)
+
+		var blind_spot := (_sandbox_scenario == "FLYING_STAR_OMEN") or (_sandbox_scenario == "TRI_SOLAR_SYZYGY") or (bits <= 16)
+		var divergence := clampf((0.42 if bits >= 64 else (0.76 if bits >= 32 else 1.18)) * chaotic_bias, 0.15, 2.4)
+		var predicted_era := "CHAOTIC_ERA" if (cur_era == "CHAOTIC_ERA" or divergence >= 1.0) else "STABLE_ERA"
+		_sandbox_last_forecast = {
+			"precision_bits": bits,
+			"horizon_days": 30.0,
+			"predicted_era": predicted_era,
+			"predicted_temp_kelvin_curve": curve,
+			"eclipse_blind_spot_risk": blind_spot,
+			"chaos_divergence_index": divergence,
+			"generated_sim_time_years": float(_current_snapshot.get("sim_time_years", 2048.0)),
+		}
+		if bits >= 32:
+			_advance_sandbox_era(7) # ATOMIC_INFORMATION_PENDULUM
+		else:
+			_advance_sandbox_era(3) # STEAM_RAIL_PARALLAX
+		_sandbox_pending_acks.append({
+			"client_seq": seq,
+			"accepted": true,
+			"code": "EPHEMERIS_COMPILED",
+			"message": "已完成 %d 位精度 24 点三体万年历推演。" % bits,
+			"calendar_forecast": _sandbox_last_forecast,
+		})
+		return seq
 	return -1
 
 
 func send_build_exodus_ships(ship_batch: int = 100) -> int:
 	if not offline_preview_mode and _native_bridge != null and _native_bridge.has_method("cmd_build_exodus_ships"):
 		return int(_native_bridge.call("cmd_build_exodus_ships", settlement_id, ship_batch))
+	if offline_preview_mode:
+		var seq := _next_sandbox_seq()
+		var batch := maxi(ship_batch, 1)
+		_sandbox_exodus_ships = mini(_sandbox_exodus_ships + batch, 1000)
+		if _sandbox_exodus_ships >= 500:
+			_advance_sandbox_era(8) # INTERSTELLAR_EXODUS_SHIPYARD
+		if _monuments_node != null and _monuments_node.has_method("set_fleet_progress"):
+			_monuments_node.call("set_fleet_progress", _sandbox_exodus_ships, _sandbox_exodus_ignited)
+		_sandbox_pending_acks.append({
+			"client_seq": seq,
+			"accepted": true,
+			"code": "EXODUS_SHIPS_BUILT",
+			"message": "同步轨道船坞增造 %d 艘星舰，当前列阵 %d / 1000 舰。" % [batch, _sandbox_exodus_ships],
+		})
+		return seq
 	return -1
 
 
 func send_ignite_exodus_fleet() -> int:
+	if offline_preview_mode:
+		var seq := _next_sandbox_seq()
+		if _sandbox_exodus_ships < 1000:
+			_sandbox_pending_acks.append({
+				"client_seq": seq,
+				"accepted": false,
+				"code": "EXODUS_FLEET_INCOMPLETE",
+				"message": "星阵尚余 %d 艘星舰未合拢，须满 1000 舰方可点火远征。" % (1000 - _sandbox_exodus_ships),
+			})
+			return seq
+		_sandbox_exodus_ignited = true
+		_advance_sandbox_era(8)
+		if _monuments_node != null and _monuments_node.has_method("ignite_exodus_array"):
+			_monuments_node.call("ignite_exodus_array")
+		if _soundscape_node != null and _soundscape_node.has_method("trigger_exodus_ignition_chord"):
+			_soundscape_node.call("trigger_exodus_ignition_chord")
+		_sandbox_pending_acks.append({
+			"client_seq": seq,
+			"accepted": true,
+			"code": "EXODUS_FLEET_IGNITED",
+			"message": "同步轨道 30x30 千舰星阵全数点火，三体远征启航。",
+		})
+		_sandbox_pending_events.append({
+			"epoch_id": 192,
+			"civ_number": 192,
+			"civ_label": "Civ #192",
+			"event_code": "EXODUS_IGNITION",
+			"headline": "三体、远征：千舰星阵破晓点火",
+			"detail": "一千艘星舰在同步轨道组成正方形星阵，千日既燃，直指单星新家园。",
+			"sim_time_years": float(_current_snapshot.get("sim_time_years", 2048.0)),
+		})
+		return seq
+
 	if _monuments_node != null and _monuments_node.has_method("ignite_exodus_array"):
 		_monuments_node.call("ignite_exodus_array")
 	if _soundscape_node != null and _soundscape_node.has_method("trigger_exodus_ignition_chord"):
 		_soundscape_node.call("trigger_exodus_ignition_chord")
-	if not offline_preview_mode and _native_bridge != null and _native_bridge.has_method("cmd_ignite_exodus_fleet"):
+	if _native_bridge != null and _native_bridge.has_method("cmd_ignite_exodus_fleet"):
 		return int(_native_bridge.call("cmd_ignite_exodus_fleet", settlement_id))
 	return -1
 
@@ -407,7 +834,15 @@ func poll_bridge_notifications() -> Dictionary:
 	var settlements: Array = []
 	var err_text: String = _last_error_text
 
-	if not offline_preview_mode and _native_bridge != null:
+	if offline_preview_mode:
+		if not _sandbox_pending_acks.is_empty():
+			command_acks = _sandbox_pending_acks.duplicate()
+			_sandbox_pending_acks.clear()
+		if not _sandbox_pending_events.is_empty():
+			epoch_events = _sandbox_pending_events.duplicate()
+			_sandbox_pending_events.clear()
+		settlements = _build_sandbox_settlements()
+	elif _native_bridge != null:
 		if _native_bridge.has_method("drain_command_acks"):
 			var raw_acks: Variant = _native_bridge.call("drain_command_acks")
 			if raw_acks is Array:
@@ -485,21 +920,21 @@ func connect_websocket_fallback(url: String) -> Error:
 
 
 func _process(delta: float) -> void:
-	_strobe_accum += delta
+	_last_frame_dt = clampf(delta, 0.001, 0.1)
 
 	if offline_preview_mode:
-		_preview_time += delta
+		_preview_time += delta * maxf(_sandbox_time_scale, 0.0)
 		_apply_snapshot(_build_preview_snapshot(_preview_time))
 	elif _native_bridge != null:
 		_poll_native_bridge(delta)
 	elif _ws_fallback != null:
 		_poll_websocket_fallback(delta)
 
-	# Drive subtle sky shader time-acceleration strobe for hourglass cadence.
+	# Drive steady non-flickering warm horizon sheen when hourglass time acceleration engages.
 	if _sky_mat != null:
 		var accel_active := _current_time_compression > 1.5
-		var strobe := 1.0 if accel_active else 0.0
-		_sky_mat.set_shader_parameter("time_accel_strobe", strobe)
+		var sheen_weight := 1.0 if accel_active else 0.0
+		_sky_mat.set_shader_parameter("time_accel_strobe", sheen_weight)
 
 
 func _poll_native_bridge(delta: float) -> void:
@@ -625,6 +1060,10 @@ func _apply_snapshot(snapshot: Dictionary) -> void:
 		exit_portal_changed.emit(exit_active)
 
 	var stars: Array = snapshot.get("stars", [])
+	var star_pols: Array[int] = [PolarizationState.FLYING_STAR, PolarizationState.FLYING_STAR, PolarizationState.FLYING_STAR]
+	var star_mags: Array[float] = [4.0, 4.0, 4.0]
+	var star_ecls: Array[bool] = [true, true, true]
+
 	for i in range(3):
 		if i < stars.size() and stars[i] is Dictionary:
 			var s: Dictionary = stars[i]
@@ -644,11 +1083,14 @@ func _apply_snapshot(snapshot: Dictionary) -> void:
 			_u_star_omen[i] = 1.0 if omen else 0.0
 			_u_star_ecl[i] = 1 if eclipsed else 0
 
-			_update_directional_light(i, s_dir, app_mag, pol, eclipsed, surface_temp_k)
+			star_pols[i] = pol
+			star_mags[i] = app_mag
+			star_ecls[i] = eclipsed
 		else:
 			_u_star_ecl[i] = 1
-			if i < _sun_lights.size():
-				_sun_lights[i].visible = false
+			star_ecls[i] = true
+
+	_update_all_directional_lights(_last_frame_dt, star_mags, star_pols, star_ecls, surface_temp_k)
 
 	var moon_dir := _az_el_to_dir(giant_moon_az, giant_moon_el)
 	if _sky_mat != null:
@@ -683,9 +1125,9 @@ func _apply_snapshot(snapshot: Dictionary) -> void:
 	if _snow_particles != null:
 		_snow_particles.emitting = snow_phase > SnowPhase.NONE
 
-	# Apply effective tidal gravity vector to the 3D physics space.
-	var raw_grav: Vector3 = _extract_gravity_vector(snapshot)
-	_apply_effective_gravity(raw_grav)
+	# Apply effective tidal gravity vector directly in Godot Y-up space.
+	var godot_grav: Vector3 = _extract_gravity_vector(snapshot)
+	_apply_effective_gravity(godot_grav)
 
 	# Propagate environmental state to canonical scenes.
 	if _pyramid_node != null:
@@ -712,55 +1154,95 @@ func _apply_snapshot(snapshot: Dictionary) -> void:
 	snapshot_applied.emit(snapshot)
 
 
-func _update_directional_light(
-	idx: int,
-	dir_to_star: Vector3,
-	apparent_mag: float,
-	pol_state: int,
-	eclipsed: bool,
+## Anti-flicker directional lighting controller:
+## - Damps direction (1.6 Hz) and energy/color (1.8 Hz) under fast time compression (> 3.5x),
+##   and smoothly at 10.0 Hz at normal speed.
+## - Smoothly fades energy to 0.0 across [-0.14, +0.16] horizon elevation before hiding.
+## - Keeps shadows active exclusively on the single highest-energy visible SOLAR_CORONA light.
+func _update_all_directional_lights(
+	dt: float,
+	star_mags: Array[float],
+	star_pols: Array[int],
+	star_ecls: Array[bool],
 	surface_temp_k: float
 ) -> void:
-	if idx >= _sun_lights.size():
-		return
-	var light := _sun_lights[idx]
-	var above_horizon := dir_to_star.y > -0.05
-	var is_corona := pol_state == PolarizationState.SOLAR_CORONA
-	light.visible = (not eclipsed) and above_horizon and (is_corona or apparent_mag < -1.0)
-	if not light.visible:
-		return
+	var fast_spin := _current_time_compression > 3.5
+	var dir_hz := 1.6 if fast_spin else 10.0
+	var energy_hz := 1.8 if fast_spin else 10.0
+	var dir_alpha := clampf(1.0 - exp(-dir_hz * dt), 0.0, 1.0)
+	var energy_alpha := clampf(1.0 - exp(-energy_hz * dt), 0.0, 1.0)
 
-	var up_ref := Vector3.UP if absf(dir_to_star.y) < 0.985 else Vector3.RIGHT
-	light.look_at_from_position(dir_to_star * 120.0, Vector3.ZERO, up_ref)
+	var best_shadow_idx := -1
+	var best_shadow_energy := 0.004
 
-	var elevation_fade := clampf((dir_to_star.y + 0.05) / 0.25, 0.0, 1.0)
-	var base_energy := clampf(pow(2.512, clampf(-apparent_mag - 20.0, -8.0, 10.0)) * 0.22, 0.04, 6.5)
-	if not is_corona:
-		base_energy *= 0.14
-	light.light_energy = base_energy * elevation_fade
+	for i in range(mini(3, _sun_lights.size())):
+		var light := _sun_lights[i]
+		var target_dir := _u_star_dirs[i]
+		if target_dir.length_squared() < 1e-6:
+			target_dir = Vector3(0.0, -1.0, 0.0)
+		else:
+			target_dir = target_dir.normalized()
 
-	var airmass := 1.0 - clampf(dir_to_star.y, 0.0, 1.0)
-	var inferno := clampf((surface_temp_k - 500.0) / 800.0, 0.0, 1.0)
-	var white_sun := Color(1.0, 0.96, 0.90)
-	var red_giant := Color(1.0, 0.42, 0.18)
-	var flying_star_col := Color(0.76, 0.86, 1.0)
-	light.light_color = white_sun.lerp(red_giant, clampf(airmass * 0.65 + inferno * 0.55, 0.0, 1.0)) if is_corona else flying_star_col
+		var is_corona := star_pols[i] == PolarizationState.SOLAR_CORONA
+		var eclipsed := star_ecls[i]
+		var apparent_mag := star_mags[i]
+
+		var target_energy := 0.0
+		if (not eclipsed) and (is_corona or apparent_mag < -1.0):
+			var elevation_fade := smoothstep(-0.14, 0.16, target_dir.y)
+			var base_energy := clampf(pow(2.512, clampf(-apparent_mag - 20.0, -8.0, 10.0)) * 0.22, 0.04, 6.5)
+			if not is_corona:
+				base_energy *= 0.14
+			target_energy = base_energy * elevation_fade
+
+		var airmass := 1.0 - clampf(target_dir.y, 0.0, 1.0)
+		var inferno := clampf((surface_temp_k - 500.0) / 800.0, 0.0, 1.0)
+		var white_sun := Color(1.0, 0.96, 0.90)
+		var red_giant := Color(1.0, 0.42, 0.18)
+		var flying_star_col := Color(0.76, 0.86, 1.0)
+		var target_color := white_sun.lerp(red_giant, clampf(airmass * 0.65 + inferno * 0.55, 0.0, 1.0)) if is_corona else flying_star_col
+
+		if not _light_initialized[i]:
+			_smoothed_light_dirs[i] = target_dir
+			_smoothed_light_energies[i] = target_energy
+			_smoothed_light_colors[i] = target_color
+			_light_initialized[i] = true
+		else:
+			var blended_dir := _smoothed_light_dirs[i].lerp(target_dir, dir_alpha)
+			_smoothed_light_dirs[i] = blended_dir.normalized() if blended_dir.length_squared() > 1e-6 else target_dir
+			_smoothed_light_energies[i] = lerpf(_smoothed_light_energies[i], target_energy, energy_alpha)
+			_smoothed_light_colors[i] = _smoothed_light_colors[i].lerp(target_color, energy_alpha)
+
+		var smoothed_energy := _smoothed_light_energies[i]
+		light.light_energy = smoothed_energy
+		light.light_color = _smoothed_light_colors[i]
+		light.visible = smoothed_energy > 0.004
+
+		if light.visible:
+			var s_dir := _smoothed_light_dirs[i]
+			var up_ref := Vector3.UP if absf(s_dir.y) < 0.985 else Vector3.RIGHT
+			light.look_at_from_position(s_dir * 120.0, Vector3.ZERO, up_ref)
+			if is_corona and smoothed_energy > best_shadow_energy:
+				best_shadow_energy = smoothed_energy
+				best_shadow_idx = i
+
+	for i in range(_sun_lights.size()):
+		_sun_lights[i].shadow_enabled = (i == best_shadow_idx)
 
 
-func _apply_effective_gravity(raw_gravity: Vector3) -> void:
-	var g := Vector3(raw_gravity.x, raw_gravity.z, -raw_gravity.y) if gravity_remap_z_up else raw_gravity
-
+func _apply_effective_gravity(godot_gravity: Vector3) -> void:
 	var world_3d := get_viewport().world_3d if get_viewport() != null else null
 	if world_3d == null:
 		return
 	var space := world_3d.space
-	var mag := g.length()
+	var mag := godot_gravity.length()
 	if mag < 0.01:
 		PhysicsServer3D.area_set_param(space, PhysicsServer3D.AREA_PARAM_GRAVITY, 0.0)
 		PhysicsServer3D.area_set_param(space, PhysicsServer3D.AREA_PARAM_GRAVITY_VECTOR, Vector3(0.0, -1.0, 0.0))
 	else:
-		# Note: During Tri-Solar Syzygy, g.y > 0 genuinely pulls rigid/character bodies skyward.
+		# Note: During Tri-Solar Syzygy, godot_gravity.y > 0 genuinely pulls bodies skyward.
 		PhysicsServer3D.area_set_param(space, PhysicsServer3D.AREA_PARAM_GRAVITY, mag)
-		PhysicsServer3D.area_set_param(space, PhysicsServer3D.AREA_PARAM_GRAVITY_VECTOR, g / mag)
+		PhysicsServer3D.area_set_param(space, PhysicsServer3D.AREA_PARAM_GRAVITY_VECTOR, godot_gravity / mag)
 
 
 static func _parse_snow_phase(raw: Variant) -> int:
@@ -792,6 +1274,7 @@ static func _parse_polarization_state(raw: Variant) -> int:
 
 
 static func _extract_gravity_vector(snapshot: Dictionary) -> Vector3:
+	# Already-mapped Godot Y-up Vector3 from Rust Civ192NetBridge or sandbox snapshot.
 	if snapshot.has("effective_gravity"):
 		var gv: Variant = snapshot["effective_gravity"]
 		if gv is Vector3:
@@ -800,13 +1283,15 @@ static func _extract_gravity_vector(snapshot: Dictionary) -> Vector3:
 			var arr := gv as Array
 			return Vector3(float(arr[0]), float(arr[1]), float(arr[2]))
 
+	# Raw server topocentric ENU [east, north, up] -> Godot Y-up Vector3(east, up, -north).
 	if snapshot.has("effective_gravity_vec"):
 		var gva: Variant = snapshot["effective_gravity_vec"]
-		if gva is Vector3:
-			return gva as Vector3
 		if gva is Array and (gva as Array).size() >= 3:
 			var arr2 := gva as Array
-			return Vector3(float(arr2[0]), float(arr2[1]), float(arr2[2]))
+			return Vector3(float(arr2[0]), float(arr2[2]), -float(arr2[1]))
+		if gva is Vector3:
+			var v := gva as Vector3
+			return Vector3(v.x, v.z, -v.y)
 
 	return Vector3(0.0, -DEFAULT_GRAVITY_MS2, 0.0)
 
@@ -820,69 +1305,424 @@ static func _az_el_to_dir(azimuth_rad: float, elevation_rad: float) -> Vector3:
 	).normalized()
 
 
+func _next_sandbox_seq() -> int:
+	_sandbox_seq += 1
+	return _sandbox_seq
+
+
+func _sandbox_vault_capacity() -> int:
+	return _sandbox_vault_tier * 50000
+
+
+func _advance_sandbox_era(target_idx: int) -> void:
+	_sandbox_tech_era_idx = clampi(maxi(_sandbox_tech_era_idx, target_idx), 0, SANDBOX_TECH_ERAS.size() - 1)
+
+
+static func _normalize_qin1_mode(raw: String) -> String:
+	var u := raw.strip_edges().to_upper()
+	match u:
+		"AND", "OR", "XOR", "XNOR", "NOT", "HALF_ADDER", "FULL_ADDER":
+			return u
+		_:
+			return "FULL_ADDER"
+
+
+static func _canonical_gate_count(mode: String) -> int:
+	match mode:
+		"FULL_ADDER":
+			return 5
+		"HALF_ADDER":
+			return 2
+		_:
+			return 1
+
+
+static func _canonical_gate_soldiers(mode: String) -> int:
+	match mode:
+		"FULL_ADDER":
+			return 15
+		"HALF_ADDER":
+			return 6
+		"NOT":
+			return 2
+		_:
+			return 3
+
+
+func _build_sandbox_settlements() -> Array:
+	var era_info: Dictionary = SANDBOX_TECH_ERAS[_sandbox_tech_era_idx]
+	var era_code := str(era_info["code"])
+	var sage_name := str(era_info["sage"])
+	var cur_temp := float(_current_snapshot.get("surface_temp_kelvin", 289.0))
+	var fire_risk := clampf((cur_temp - 340.0) / 360.0, 0.0, 1.0)
+	var radio_on := _sandbox_tech_era_idx >= 6
+
+	var presets := [
+		{"id": "east-basin", "name": "East Basin", "lat": 34.2, "lon": 108.9, "offset_k": 0.0},
+		{"id": "west-rift", "name": "West Rift", "lat": 28.5, "lon": 76.4, "offset_k": 6.5},
+		{"id": "polar-abyss", "name": "Polar Abyss", "lat": 71.0, "lon": 18.2, "offset_k": -18.0},
+	]
+	var out: Array = []
+	for p in presets:
+		var sid := str(p["id"])
+		var is_active := (sid == settlement_id)
+		var awake := _sandbox_awake_population if is_active else 84000
+		var rolls := _sandbox_dehydrated_rolls if is_active else 42000
+		var vtier := _sandbox_vault_tier if is_active else maxi(_sandbox_vault_tier - 1, 2)
+		var vcap := _sandbox_vault_capacity() if is_active else vtier * 45000
+		out.append({
+			"settlement_id": sid,
+			"continent_name": str(p["name"]),
+			"civ_number": 192,
+			"civ_label": "Civ #192",
+			"latitude_deg": float(p["lat"]),
+			"longitude_deg": float(p["lon"]),
+			"awake_population": awake,
+			"dehydrated_rolls": rolls,
+			"vault_capacity": vcap,
+			"water_reserves": 0.86,
+			"food_reserves": 0.82,
+			"vault_fire_risk": fire_risk,
+			"surface_temp_kelvin": maxf(cur_temp + float(p["offset_k"]), 42.0),
+			"alive": true,
+			"tech_era": era_code,
+			"active_sage_persona": sage_name,
+			"vault_depth_tier": vtier,
+			"radio_unlocked": radio_on,
+		})
+	return out
+
+
 func _build_preview_snapshot(t: float) -> Dictionary:
-	# Graceful offline cycle showcasing Stable Era dawn + subtle dual flying stars.
-	var az0 := 0.75 + sin(t * 0.06) * 0.35
-	var el0 := 0.38 + sin(t * 0.08) * 0.14
-	var az1 := 2.4 + t * 0.09
-	var el1 := 0.56 + cos(t * 0.11) * 0.18
-	var az2 := 4.1 - t * 0.07
-	var el2 := 0.44 + sin(t * 0.13) * 0.20
-	return {
+	var p := _sandbox_orbital_perturbation
+	var era := "STABLE_ERA"
+	var catastrophe := "NONE"
+	var snow_phase := SnowPhase.NONE
+	var temp_k := 289.0
+	var flux_wm2 := 1361.0
+	var gravity_godot := Vector3(0.0, -DEFAULT_GRAVITY_MS2, 0.0)
+	var giant_moon := false
+	var moon_az := -0.52
+	var moon_el := 0.28
+	var exit_portal := false
+
+	var stars: Array = []
+
+	match _sandbox_scenario:
+		"FLYING_STAR_OMEN":
+			era = "CHAOTIC_ERA"
+			catastrophe = "NONE"
+			temp_k = 328.0 + sin(t * 0.25) * 4.5
+			flux_wm2 = 2180.0
+			stars = [
+				{
+					"star_index": 0,
+					"azimuth_rad": 0.65 + sin(t * 0.05 + p) * 0.25,
+					"elevation_rad": 0.42 + sin(t * 0.07) * 0.08,
+					"angular_diameter_rad": 0.036,
+					"apparent_magnitude": -27.1,
+					"polarization_state": PolarizationState.SOLAR_CORONA,
+					"eclipsed": false,
+					"stationary_omen": false,
+				},
+				{
+					"star_index": 1,
+					"azimuth_rad": 0.12,
+					"elevation_rad": 0.62,
+					"angular_diameter_rad": 0.0024,
+					"apparent_magnitude": -2.4,
+					"polarization_state": PolarizationState.FLYING_STAR,
+					"eclipsed": false,
+					"stationary_omen": true,
+				},
+				{
+					"star_index": 2,
+					"azimuth_rad": 3.85 - t * 0.06,
+					"elevation_rad": 0.36 + cos(t * 0.09) * 0.12,
+					"angular_diameter_rad": 0.0018,
+					"apparent_magnitude": -1.3,
+					"polarization_state": PolarizationState.FLYING_STAR,
+					"eclipsed": false,
+					"stationary_omen": false,
+				},
+			]
+		"GIANT_SUN_INFERNO":
+			era = "CHAOTIC_ERA"
+			catastrophe = "GIANT_SUN_INFERNO"
+			temp_k = 640.0 + sin(t * 0.2) * 14.0
+			flux_wm2 = 18600.0
+			gravity_godot = Vector3(0.0, -9.65, 0.0)
+			stars = [
+				{
+					"star_index": 0,
+					"azimuth_rad": 0.32 + sin(t * 0.04 + p) * 0.18,
+					"elevation_rad": 0.48 + sin(t * 0.05) * 0.06,
+					"angular_diameter_rad": 0.24,
+					"apparent_magnitude": -29.2,
+					"polarization_state": PolarizationState.SOLAR_CORONA,
+					"eclipsed": false,
+					"stationary_omen": false,
+				},
+				{
+					"star_index": 1,
+					"azimuth_rad": 2.6 + t * 0.05,
+					"elevation_rad": 0.28,
+					"angular_diameter_rad": 0.002,
+					"apparent_magnitude": -1.4,
+					"polarization_state": PolarizationState.FLYING_STAR,
+					"eclipsed": false,
+					"stationary_omen": false,
+				},
+				{
+					"star_index": 2,
+					"azimuth_rad": 4.9 - t * 0.04,
+					"elevation_rad": -0.25,
+					"angular_diameter_rad": 0.0016,
+					"apparent_magnitude": 1.2,
+					"polarization_state": PolarizationState.FLYING_STAR,
+					"eclipsed": false,
+					"stationary_omen": false,
+				},
+			]
+		"ETERNAL_NIGHT_SNOW":
+			era = "CHAOTIC_ERA"
+			catastrophe = "ETERNAL_NIGHT"
+			snow_phase = SnowPhase.SOLID_OXYGEN_NITROGEN
+			temp_k = 62.0
+			flux_wm2 = 4.2
+			gravity_godot = Vector3(0.0, -9.81, 0.0)
+			stars = [
+				{
+					"star_index": 0,
+					"azimuth_rad": 0.95 + t * 0.04 + p,
+					"elevation_rad": 0.52 + sin(t * 0.06) * 0.08,
+					"angular_diameter_rad": 0.0016,
+					"apparent_magnitude": -1.6,
+					"polarization_state": PolarizationState.FLYING_STAR,
+					"eclipsed": false,
+					"stationary_omen": false,
+				},
+				{
+					"star_index": 1,
+					"azimuth_rad": 2.85 - t * 0.05,
+					"elevation_rad": 0.34 + cos(t * 0.07) * 0.10,
+					"angular_diameter_rad": 0.0014,
+					"apparent_magnitude": -1.1,
+					"polarization_state": PolarizationState.FLYING_STAR,
+					"eclipsed": false,
+					"stationary_omen": false,
+				},
+				{
+					"star_index": 2,
+					"azimuth_rad": 4.70 + t * 0.03,
+					"elevation_rad": -0.32,
+					"angular_diameter_rad": 0.0012,
+					"apparent_magnitude": 0.8,
+					"polarization_state": PolarizationState.FLYING_STAR,
+					"eclipsed": false,
+					"stationary_omen": false,
+				},
+			]
+		"TRI_SOLAR_SYZYGY":
+			era = "CHAOTIC_ERA"
+			catastrophe = "TRI_SOLAR_SYZYGY"
+			temp_k = 368.0 + sin(t * 0.3) * 8.0
+			flux_wm2 = 4420.0
+			gravity_godot = Vector3(0.0, 1.35, 0.0)
+			var syz_az := 0.22 + sin(t * 0.03 + p) * 0.08
+			stars = [
+				{
+					"star_index": 0,
+					"azimuth_rad": syz_az,
+					"elevation_rad": 1.18,
+					"angular_diameter_rad": 0.062,
+					"apparent_magnitude": -27.5,
+					"polarization_state": PolarizationState.SOLAR_CORONA,
+					"eclipsed": false,
+					"stationary_omen": false,
+				},
+				{
+					"star_index": 1,
+					"azimuth_rad": syz_az + 0.06,
+					"elevation_rad": 1.04,
+					"angular_diameter_rad": 0.044,
+					"apparent_magnitude": -26.8,
+					"polarization_state": PolarizationState.SOLAR_CORONA,
+					"eclipsed": false,
+					"stationary_omen": false,
+				},
+				{
+					"star_index": 2,
+					"azimuth_rad": syz_az - 0.05,
+					"elevation_rad": 0.90,
+					"angular_diameter_rad": 0.028,
+					"apparent_magnitude": -25.9,
+					"polarization_state": PolarizationState.SOLAR_CORONA,
+					"eclipsed": false,
+					"stationary_omen": false,
+				},
+			]
+		"GREAT_RIP_MOON":
+			era = "CHAOTIC_ERA"
+			catastrophe = "GREAT_RIP"
+			temp_k = 318.0
+			flux_wm2 = 1690.0
+			gravity_godot = Vector3(0.0, -8.4, 0.0)
+			giant_moon = true
+			moon_az = -0.42 + sin(t * 0.02) * 0.06
+			moon_el = 0.30
+			stars = [
+				{
+					"star_index": 0,
+					"azimuth_rad": 0.88 + sin(t * 0.05 + p) * 0.22,
+					"elevation_rad": 0.34,
+					"angular_diameter_rad": 0.048,
+					"apparent_magnitude": -26.9,
+					"polarization_state": PolarizationState.SOLAR_CORONA,
+					"eclipsed": false,
+					"stationary_omen": false,
+				},
+				{
+					"star_index": 1,
+					"azimuth_rad": 2.35 + t * 0.06,
+					"elevation_rad": 0.54,
+					"angular_diameter_rad": 0.002,
+					"apparent_magnitude": -1.9,
+					"polarization_state": PolarizationState.FLYING_STAR,
+					"eclipsed": false,
+					"stationary_omen": false,
+				},
+				{
+					"star_index": 2,
+					"azimuth_rad": 4.45 - t * 0.05,
+					"elevation_rad": 0.42,
+					"angular_diameter_rad": 0.0018,
+					"apparent_magnitude": -1.3,
+					"polarization_state": PolarizationState.FLYING_STAR,
+					"eclipsed": false,
+					"stationary_omen": false,
+				},
+			]
+		"EXODUS_FINALE":
+			era = "STABLE_ERA"
+			catastrophe = "NONE"
+			temp_k = 284.0
+			flux_wm2 = 1280.0
+			gravity_godot = Vector3(0.0, -DEFAULT_GRAVITY_MS2, 0.0)
+			giant_moon = true
+			moon_az = -0.58
+			moon_el = 0.26
+			exit_portal = false
+			stars = [
+				{
+					"star_index": 0,
+					"azimuth_rad": 0.62 + sin(t * 0.04 + p) * 0.20,
+					"elevation_rad": 0.28 + sin(t * 0.05) * 0.06,
+					"angular_diameter_rad": 0.032,
+					"apparent_magnitude": -26.5,
+					"polarization_state": PolarizationState.SOLAR_CORONA,
+					"eclipsed": false,
+					"stationary_omen": false,
+				},
+				{
+					"star_index": 1,
+					"azimuth_rad": 2.50 + t * 0.05,
+					"elevation_rad": 0.58,
+					"angular_diameter_rad": 0.002,
+					"apparent_magnitude": -1.8,
+					"polarization_state": PolarizationState.FLYING_STAR,
+					"eclipsed": false,
+					"stationary_omen": false,
+				},
+				{
+					"star_index": 2,
+					"azimuth_rad": 4.25 - t * 0.04,
+					"elevation_rad": 0.46,
+					"angular_diameter_rad": 0.0018,
+					"apparent_magnitude": -1.2,
+					"polarization_state": PolarizationState.FLYING_STAR,
+					"eclipsed": false,
+					"stationary_omen": false,
+				},
+			]
+		_:
+			# STABLE_DAWN (恒纪元·朝歌朗日)
+			era = "STABLE_ERA"
+			catastrophe = "NONE"
+			temp_k = 289.0
+			flux_wm2 = 1361.0
+			gravity_godot = Vector3(0.0, -DEFAULT_GRAVITY_MS2, 0.0)
+			giant_moon = false
+			var az0 := 0.75 + sin(t * 0.06 + p) * 0.35
+			var el0 := 0.38 + sin(t * 0.08) * 0.14
+			var az1 := 2.4 + t * 0.09
+			var el1 := 0.56 + cos(t * 0.11) * 0.18
+			var az2 := 4.1 - t * 0.07
+			var el2 := 0.44 + sin(t * 0.13) * 0.20
+			stars = [
+				{
+					"star_index": 0,
+					"azimuth_rad": az0,
+					"elevation_rad": el0,
+					"angular_diameter_rad": 0.032,
+					"apparent_magnitude": -26.7,
+					"polarization_state": PolarizationState.SOLAR_CORONA,
+					"eclipsed": false,
+					"stationary_omen": false,
+				},
+				{
+					"star_index": 1,
+					"azimuth_rad": az1,
+					"elevation_rad": el1,
+					"angular_diameter_rad": 0.002,
+					"apparent_magnitude": -1.8,
+					"polarization_state": PolarizationState.FLYING_STAR,
+					"eclipsed": false,
+					"stationary_omen": false,
+				},
+				{
+					"star_index": 2,
+					"azimuth_rad": az2,
+					"elevation_rad": el2,
+					"angular_diameter_rad": 0.0018,
+					"apparent_magnitude": -1.2,
+					"polarization_state": PolarizationState.FLYING_STAR,
+					"eclipsed": false,
+					"stationary_omen": false,
+				},
+			]
+
+	# Also provide matching canonical ENU array [east, north, up] alongside Godot Y-up Vector3.
+	var enu_grav := [gravity_godot.x, -gravity_godot.z, gravity_godot.y]
+
+	var snap := {
 		"epoch_id": 192,
 		"civ_number": 192,
 		"civ_label": "Civ #192",
-		"era": "STABLE_ERA",
-		"active_catastrophe": "NONE",
+		"era": era,
+		"active_catastrophe": catastrophe,
 		"server_tick": int(t * 10.0),
 		"sim_time_years": 2048.0 + t * 0.01,
 		"settlement_id": settlement_id,
-		"surface_radiative_flux_wm2": 1361.0,
-		"surface_temp_kelvin": 274.0,
-		"effective_gravity_vec": [0.0, -9.8, 0.0],
-		"stars": [
-			{
-				"star_index": 0,
-				"azimuth_rad": az0,
-				"elevation_rad": el0,
-				"angular_diameter_rad": 0.032,
-				"apparent_magnitude": -26.7,
-				"polarization_state": PolarizationState.SOLAR_CORONA,
-				"eclipsed": false,
-				"stationary_omen": false,
-			},
-			{
-				"star_index": 1,
-				"azimuth_rad": az1,
-				"elevation_rad": el1,
-				"angular_diameter_rad": 0.002,
-				"apparent_magnitude": -1.8,
-				"polarization_state": PolarizationState.FLYING_STAR,
-				"eclipsed": false,
-				"stationary_omen": false,
-			},
-			{
-				"star_index": 2,
-				"azimuth_rad": az2,
-				"elevation_rad": el2,
-				"angular_diameter_rad": 0.0018,
-				"apparent_magnitude": -1.2,
-				"polarization_state": PolarizationState.FLYING_STAR,
-				"eclipsed": false,
-				"stationary_omen": false,
-			},
-		],
-		"snow_phase": SnowPhase.NONE,
-		"giant_moon_present": true,
-		"giant_moon_azimuth_rad": -0.58,
-		"giant_moon_elevation_rad": 0.26,
-		"time_compression_factor": 1.0,
-		"exit_portal_active": false,
-		"exodus_ships_completed": 300,
-		"exodus_fleet_ignited": false,
-		"discovered_monolith_count": 2,
-		"unexcavated_monolith_count": 3,
+		"surface_radiative_flux_wm2": flux_wm2,
+		"surface_temp_kelvin": temp_k,
+		"effective_gravity": gravity_godot,
+		"effective_gravity_vec": enu_grav,
+		"stars": stars,
+		"snow_phase": snow_phase,
+		"giant_moon_present": giant_moon,
+		"giant_moon_azimuth_rad": moon_az,
+		"giant_moon_elevation_rad": moon_el,
+		"time_compression_factor": maxf(_sandbox_time_scale, 1.0),
+		"exit_portal_active": exit_portal,
+		"exodus_ships_completed": _sandbox_exodus_ships,
+		"exodus_fleet_ignited": _sandbox_exodus_ignited,
+		"discovered_monolith_count": _sandbox_discovered_monoliths,
+		"unexcavated_monolith_count": _sandbox_unexcavated_monoliths,
 	}
+	if not _sandbox_last_forecast.is_empty():
+		snap["calendar_forecast"] = _sandbox_last_forecast
+	return snap
 
 
 # ---------------------------------------------------------------------------

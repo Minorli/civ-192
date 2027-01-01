@@ -1,4 +1,4 @@
-[gd_scene load_steps=28 format=3]
+[gd_scene load_steps=34 format=3]
 
 [ext_resource type="Script" path="res://scripts/dehydration_controller.gd" id="1_dehy_script"]
 [ext_resource type="Shader" path="res://shaders/shang_bronze_taotie.gdshader" id="2_bronze_shader"]
@@ -47,7 +47,7 @@ metallic = 0.15
 
 [sub_resource type="BoxMesh" id="mesh_base_platform"]
 material = SubResource("mat_vault_stone")
-size = Vector3(14.8, 1.4, 14.8)
+size = Vector3(14.8, 1.52, 14.8)
 
 [sub_resource type="BoxMesh" id="mesh_terrace_step"]
 material = SubResource("mat_vault_stone")
@@ -55,7 +55,7 @@ size = Vector3(12.6, 1.0, 12.6)
 
 [sub_resource type="BoxMesh" id="mesh_entry_step"]
 material = SubResource("mat_vault_stone")
-size = Vector3(4.8, 0.65, 2.2)
+size = Vector3(4.8, 0.8, 2.2)
 
 [sub_resource type="BoxMesh" id="mesh_vault_body"]
 material = SubResource("mat_vault_stone")
@@ -129,11 +129,29 @@ size = Vector2(22, 22)
 
 [sub_resource type="BoxMesh" id="mesh_pool_curb"]
 material = SubResource("mat_vault_stone")
-size = Vector3(23.6, 0.65, 0.85)
+size = Vector3(23.6, 0.72, 0.85)
 
 [sub_resource type="BoxMesh" id="mesh_lantern_post"]
 material = SubResource("mat_shang_bronze")
 size = Vector3(0.62, 1.65, 0.62)
+
+[sub_resource type="BoxShape3D" id="col_base_platform"]
+size = Vector3(14.8, 1.52, 14.8)
+
+[sub_resource type="BoxShape3D" id="col_terrace_step"]
+size = Vector3(12.6, 1.0, 12.6)
+
+[sub_resource type="BoxShape3D" id="col_entry_ramp"]
+size = Vector3(4.8, 0.5, 4.924)
+
+[sub_resource type="BoxShape3D" id="col_vault_tower"]
+size = Vector3(10.2, 15.0, 10.2)
+
+[sub_resource type="BoxShape3D" id="col_pool_curb"]
+size = Vector3(23.6, 0.72, 0.85)
+
+[sub_resource type="BoxShape3D" id="col_roll_stack"]
+size = Vector3(2.2, 1.4, 1.9)
 
 [node name="DryVaultAndDehydration" type="Node3D"]
 script = ExtResource("1_dehy_script")
@@ -141,7 +159,7 @@ script = ExtResource("1_dehy_script")
 [node name="DryVaultSpire" type="Node3D" parent="."]
 
 [node name="BasePlatform" type="MeshInstance3D" parent="DryVaultSpire"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.7, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.64, 0)
 mesh = SubResource("mesh_base_platform")
 
 [node name="TerraceStep" type="MeshInstance3D" parent="DryVaultSpire"]
@@ -149,7 +167,11 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.9, 0)
 mesh = SubResource("mesh_terrace_step")
 
 [node name="EntrySteps" type="MeshInstance3D" parent="DryVaultSpire"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.35, 8.2)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.28, 8.2)
+mesh = SubResource("mesh_entry_step")
+
+[node name="EntryStepsUpper" type="MeshInstance3D" parent="DryVaultSpire"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.05, 7.1)
 mesh = SubResource("mesh_entry_step")
 
 [node name="VaultTower" type="MeshInstance3D" parent="DryVaultSpire"]
@@ -262,19 +284,19 @@ material_override = SubResource("mat_lake_water")
 mesh = SubResource("mesh_lake")
 
 [node name="PoolCurbNorth" type="MeshInstance3D" parent="RehydrationLake"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.24, -11.35)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.16, -11.35)
 mesh = SubResource("mesh_pool_curb")
 
 [node name="PoolCurbSouth" type="MeshInstance3D" parent="RehydrationLake"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.24, 11.35)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.16, 11.35)
 mesh = SubResource("mesh_pool_curb")
 
 [node name="PoolCurbWest" type="MeshInstance3D" parent="RehydrationLake"]
-transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -11.35, 0.24, 0)
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -11.35, 0.16, 0)
 mesh = SubResource("mesh_pool_curb")
 
 [node name="PoolCurbEast" type="MeshInstance3D" parent="RehydrationLake"]
-transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 11.35, 0.24, 0)
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 11.35, 0.16, 0)
 mesh = SubResource("mesh_pool_curb")
 
 [node name="LanternNW" type="MeshInstance3D" parent="RehydrationLake"]
@@ -292,3 +314,41 @@ mesh = SubResource("mesh_lantern_post")
 [node name="LanternSE" type="MeshInstance3D" parent="RehydrationLake"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11.35, 0.85, 11.35)
 mesh = SubResource("mesh_lantern_post")
+
+[node name="DryVaultColliders" type="StaticBody3D" parent="."]
+
+[node name="BasePlatformCol" type="CollisionShape3D" parent="DryVaultColliders"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.64, 0)
+shape = SubResource("col_base_platform")
+
+[node name="TerraceStepCol" type="CollisionShape3D" parent="DryVaultColliders"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.9, 0)
+shape = SubResource("col_terrace_step")
+
+[node name="EntryRampCol" type="CollisionShape3D" parent="DryVaultColliders"]
+transform = Transform3D(1, 0, 0, 0, 0.8732, -0.4874, 0, 0.4874, 0.8732, 0, 0.9817, 8.3282)
+shape = SubResource("col_entry_ramp")
+
+[node name="VaultTowerCol" type="CollisionShape3D" parent="DryVaultColliders"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 9.9, 0)
+shape = SubResource("col_vault_tower")
+
+[node name="RollStackCol" type="CollisionShape3D" parent="DryVaultColliders"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.2, 0.6, 8.76)
+shape = SubResource("col_roll_stack")
+
+[node name="PoolCurbNorthCol" type="CollisionShape3D" parent="DryVaultColliders"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14.5, 0.24, 0.65)
+shape = SubResource("col_pool_curb")
+
+[node name="PoolCurbSouthCol" type="CollisionShape3D" parent="DryVaultColliders"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14.5, 0.24, 23.35)
+shape = SubResource("col_pool_curb")
+
+[node name="PoolCurbWestCol" type="CollisionShape3D" parent="DryVaultColliders"]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 3.15, 0.24, 12.0)
+shape = SubResource("col_pool_curb")
+
+[node name="PoolCurbEastCol" type="CollisionShape3D" parent="DryVaultColliders"]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 25.85, 0.24, 12.0)
+shape = SubResource("col_pool_curb")

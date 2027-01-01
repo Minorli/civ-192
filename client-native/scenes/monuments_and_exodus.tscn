@@ -1,4 +1,4 @@
-[gd_scene load_steps=12 format=3]
+[gd_scene load_steps=19 format=3]
 
 [ext_resource type="Script" path="res://scripts/exodus_star_array.gd" id="1_exodus_script"]
 
@@ -50,19 +50,59 @@ rings = 16
 
 [sub_resource type="BoxMesh" id="mesh_plaza"]
 material = SubResource("mat_un_plaza")
-size = Vector3(36.0, 0.6, 26.0)
+size = Vector3(36.0, 0.72, 26.0)
+
+[sub_resource type="BoxMesh" id="mesh_plaza_step_ns"]
+material = SubResource("mat_un_plaza")
+size = Vector3(37.6, 0.42, 1.4)
+
+[sub_resource type="BoxMesh" id="mesh_plaza_step_we"]
+material = SubResource("mat_un_plaza")
+size = Vector3(1.4, 0.42, 27.6)
 
 [sub_resource type="SphereMesh" id="mesh_moon_hint"]
 material = SubResource("mat_moon_marker")
 radius = 0.5
 height = 1.0
 
+[sub_resource type="BoxShape3D" id="col_plaza"]
+size = Vector3(36.0, 0.72, 26.0)
+
+[sub_resource type="BoxShape3D" id="col_plaza_ramp_ns"]
+size = Vector3(37.2, 0.36, 2.088)
+
+[sub_resource type="BoxShape3D" id="col_plaza_ramp_we"]
+size = Vector3(2.088, 0.36, 27.2)
+
+[sub_resource type="CylinderShape3D" id="col_gantry_pillar"]
+radius = 1.15
+height = 28.0
+
+[sub_resource type="BoxShape3D" id="col_gantry_beam"]
+size = Vector3(22.0, 1.4, 1.8)
+
 [node name="MonumentsAndExodus" type="Node3D"]
 script = ExtResource("1_exodus_script")
 
 [node name="UNPlazaBase" type="MeshInstance3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.3, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.24, 0)
 mesh = SubResource("mesh_plaza")
+
+[node name="PlazaStepSouth" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.09, 13.7)
+mesh = SubResource("mesh_plaza_step_ns")
+
+[node name="PlazaStepNorth" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.09, -13.7)
+mesh = SubResource("mesh_plaza_step_ns")
+
+[node name="PlazaStepWest" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -18.7, 0.09, 0)
+mesh = SubResource("mesh_plaza_step_we")
+
+[node name="PlazaStepEast" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 18.7, 0.09, 0)
+mesh = SubResource("mesh_plaza_step_we")
 
 [node name="PendulumMonument" type="Node3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.6, 0)
@@ -108,3 +148,37 @@ visible = false
 transform = Transform3D(1, 0, 0, 0, 0.707107, -0.707107, 0, 0.707107, 0.707107, 0, 120, -240)
 light_color = Color(1, 0.94, 0.82, 1)
 light_energy = 0.0
+
+[node name="MonumentsColliders" type="StaticBody3D" parent="."]
+
+[node name="PlazaCol" type="CollisionShape3D" parent="MonumentsColliders"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.24, 0)
+shape = SubResource("col_plaza")
+
+[node name="PlazaRampSouthCol" type="CollisionShape3D" parent="MonumentsColliders"]
+transform = Transform3D(1, 0, 0, 0, 0.9578, -0.2873, 0, 0.2873, 0.9578, 0, 0.1276, 13.9483)
+shape = SubResource("col_plaza_ramp_ns")
+
+[node name="PlazaRampNorthCol" type="CollisionShape3D" parent="MonumentsColliders"]
+transform = Transform3D(1, 0, 0, 0, 0.9578, 0.2873, 0, -0.2873, 0.9578, 0, 0.1276, -13.9483)
+shape = SubResource("col_plaza_ramp_ns")
+
+[node name="PlazaRampWestCol" type="CollisionShape3D" parent="MonumentsColliders"]
+transform = Transform3D(0.9578, -0.2873, 0, 0.2873, 0.9578, 0, 0, 0, 1, -18.9483, 0.1276, 0)
+shape = SubResource("col_plaza_ramp_we")
+
+[node name="PlazaRampEastCol" type="CollisionShape3D" parent="MonumentsColliders"]
+transform = Transform3D(0.9578, 0.2873, 0, -0.2873, 0.9578, 0, 0, 0, 1, 18.9483, 0.1276, 0)
+shape = SubResource("col_plaza_ramp_we")
+
+[node name="GantryPillarWestCol" type="CollisionShape3D" parent="MonumentsColliders"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -10.2, 14.6, 0)
+shape = SubResource("col_gantry_pillar")
+
+[node name="GantryPillarEastCol" type="CollisionShape3D" parent="MonumentsColliders"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.2, 14.6, 0)
+shape = SubResource("col_gantry_pillar")
+
+[node name="GantryBeamCol" type="CollisionShape3D" parent="MonumentsColliders"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 28.2, 0)
+shape = SubResource("col_gantry_beam")
